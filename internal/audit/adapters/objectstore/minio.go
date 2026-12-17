@@ -108,8 +108,17 @@ func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, int64, err
 	return obj, info.Size, nil
 }
 
+// Remove deletes the current version of key: the bucket has object lock, so it is versioned, and a delete without a
+// version would only hide the object behind a marker.
 func (s *Store) Remove(ctx context.Context, key string) error {
-	if err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{}); err != nil {
+	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("objectstore: stat %s: %w", key, err)
+	}
+	if err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{VersionID: info.VersionID}); err != nil {
 		return fmt.Errorf("objectstore: remove %s: %w", key, err)
 	}
 	return nil

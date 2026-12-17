@@ -20,8 +20,10 @@ ON CONFLICT (tenant_id) DO UPDATE SET access_reads = EXCLUDED.access_reads, stre
     archive_years = EXCLUDED.archive_years, version = EXCLUDED.version, updated_at = EXCLUDED.updated_at`
 )
 
+// ReadSettings filters by the tenant itself as well: the retention reads it on the owner's role, which row level
+// security does not hold when it is a superuser.
 func (s *Store) ReadSettings(ctx context.Context) (domain.Settings, error) {
-	return s.readSettings(ctx, "read_settings", `SELECT `+settingsColumns+` FROM settings`)
+	return s.readSettings(ctx, "read_settings", `SELECT `+settingsColumns+` FROM settings WHERE tenant_id = `+tenantID)
 }
 
 // LockSettings holds the tenant's row, or the creation of its first one, until the commit.
@@ -33,7 +35,7 @@ func (s *Store) LockSettings(ctx context.Context) (domain.Settings, error) {
 	if err != nil {
 		return domain.Settings{}, err
 	}
-	return s.readSettings(ctx, "lock_settings", `SELECT `+settingsColumns+` FROM settings FOR UPDATE`)
+	return s.readSettings(ctx, "lock_settings", `SELECT `+settingsColumns+` FROM settings WHERE tenant_id = `+tenantID+` FOR UPDATE`)
 }
 
 func (s *Store) readSettings(ctx context.Context, operation, sql string) (domain.Settings, error) {

@@ -232,21 +232,26 @@ $$;
 -- +goose StatementEnd
 
 -- purge_entries deletes the expired entries of the tenant of the transaction (ADR 23 section 10): accesses older than
--- p_before, and changes older than p_before only when their month is archived. Only the owner runs it.
+-- p_before, and changes older than p_before only when their month is archived. Only the owner runs it. It filters by
+-- the tenant itself, since an owner that is a superuser is not held by row level security.
 -- +goose StatementBegin
 CREATE FUNCTION purge_entries(p_chain text, p_before timestamptz) RETURNS bigint
 LANGUAGE plpgsql SECURITY INVOKER SET search_path FROM CURRENT AS $$
 DECLARE
+    tenant  uuid := NULLIF(current_setting('kumi.tenant_id', true), '')::uuid;
     deleted bigint;
 BEGIN
+    IF tenant IS NULL THEN
+        RAISE EXCEPTION 'kiroku: purge_entries runs only for the tenant of the transaction';
+    END IF;
     PERFORM set_config('kiroku.purge', 'on', true);
     IF p_chain = 'change' THEN
         DELETE FROM entries e
-        WHERE e.chain = 'change' AND e.recorded_at < p_before
+        WHERE e.tenant_id = tenant AND e.chain = 'change' AND e.recorded_at < p_before
           AND EXISTS (SELECT 1 FROM archives a
                       WHERE a.tenant_id = e.tenant_id AND a.chain = 'change' AND e.seq BETWEEN a.first_seq AND a.last_seq);
     ELSIF p_chain = 'access' THEN
-        DELETE FROM entries e WHERE e.chain = 'access' AND e.recorded_at < p_before;
+        DELETE FROM entries e WHERE e.tenant_id = tenant AND e.chain = 'access' AND e.recorded_at < p_before;
     ELSE
         RAISE EXCEPTION 'kiroku: unknown chain %', p_chain;
     END IF;
