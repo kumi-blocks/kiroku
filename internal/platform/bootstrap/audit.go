@@ -1,0 +1,195 @@
+package bootstrap
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+
+	"github.com/kumi-blocks/libs/kumi-core/go/clock"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
+	"github.com/kumi-blocks/libs/kumi-events/go/inbox"
+	"github.com/kumi-blocks/libs/kumi-events/go/relay"
+	"github.com/kumi-blocks/libs/kumi-runtime/go/app"
+	pgstore "github.com/kumi-blocks/libs/kumi-store/go/postgres"
+	tenantregistry "github.com/kumi-blocks/libs/kumi-tenancy/go/registry"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	auditkafka "github.com/kumi-blocks/kiroku/internal/audit/adapters/kafka"
+	auditpg "github.com/kumi-blocks/kiroku/internal/audit/adapters/postgres"
+	"github.com/kumi-blocks/kiroku/internal/audit/command"
+	"github.com/kumi-blocks/kiroku/internal/audit/domain"
+	"github.com/kumi-blocks/kiroku/internal/audit/eventsapi"
+	"github.com/kumi-blocks/kiroku/internal/audit/httpapi"
+	"github.com/kumi-blocks/kiroku/internal/audit/query"
+)
+
+const (
+	eventSource        = "/kiroku"
+	partitionsLoopName = "entry-partitions"
+)
+
+// NewAuditRoutes wires the API's use cases. objects and signer may be nil: exports answer KIROKU-0004 and the key set
+// is empty.
+func NewAuditRoutes(db *pgstore.DB, objects domain.ObjectStore, signer domain.CheckpointSigner, clk clock.Clock, logger *slog.Logger) *httpapi.AuditRoutes {
+	store := auditpg.NewStore(db)
+	getExport := query.NewGetExport(store, clk)
+	return httpapi.NewAuditRoutes(httpapi.UseCases{
+		ListEntries: query.NewListEntries(store),
+		GetEntry:    query.NewGetEntry(store),
+		VerifyEntry: query.NewVerifyEntry(store, store),
+		VerifyChain: query.NewVerifyChain(query.VerifyDeps{
+			Entries: store, Archives: store, Checkpoints: store, Settings: store, Clock: clk,
+		}),
+		ListCheckpoints: query.NewListCheckpoints(store),
+		ListKeys:        query.NewListSigningKeys(signer),
+		CreateExport:    command.NewCreateExport(store, store, objects != nil, clk),
+		GetExport:       getExport,
+		OpenExport:      query.NewOpenExportContent(getExport, objects),
+		GetSettings:     query.NewGetSettings(store),
+		UpdateSettings: command.NewUpdateSettings(command.UpdateSettingsDeps{
+			UnitOfWork: store, Settings: store, Entries: store, Record: newRecordEntry(store, clk), Clock: clk,
+		}),
+	}, logger)
+}
+
+func newRecordEntry(store *auditpg.Store, clk clock.Clock) *command.RecordEntry {
+	return command.NewRecordEntry(command.RecordEntryDeps{
+		UnitOfWork: store, Entries: store, Settings: store, IDs: ids.NewGenerator(clk), Clock: clk,
+	})
+}
+
+// NewIngestConsumer reads the facts of the products into the change chain; the inbox records each event in the same
+// transaction as its entry, so a redelivered event adds nothing (ADR 23 section 1).
+func NewIngestConsumer(db *pgstore.DB, cfg Config, logger *slog.Logger) (*consumer.Consumer, error) {
+	store := auditpg.NewStore(db)
+	clk := clock.System()
+	ingest := command.NewIngestFact(command.IngestFactDeps{UnitOfWork: store, Entries: store, Record: newRecordEntry(store, clk)})
+	return consumer.New(consumer.Config{
+		Name:    eventsapi.ConsumerName + cfg.KafkaGroupSuffix,
+		Brokers: cfg.KafkaBrokers,
+		Topics:  cfg.ListTopics(),
+		Tenants: tenancy.IDResolver{},
+		Logger:  logger,
+	}, inbox.New(db), eventsapi.NewIngester(ingest, logger).HandleEvent)
+}
+
+// NewAccessConsumer reads the access records of kumi.access.v1 into the access chain (ADR 23 section 4).
+func NewAccessConsumer(db *pgstore.DB, cfg Config, logger *slog.Logger) (*eventsapi.AccessConsumer, error) {
+	store := auditpg.NewStore(db)
+	clk := clock.System()
+	return eventsapi.NewAccessConsumer(eventsapi.AccessConfig{
+		Group:   domain.ConsumerAccess + cfg.KafkaGroupSuffix,
+		Brokers: cfg.KafkaBrokers,
+		Topic:   cfg.AccessTopic,
+		Logger:  logger,
+	}, inbox.New(db), command.NewIngestAccess(newRecordEntry(store, clk), clk))
+}
+
+func addWorkers(a *app.App, cfg Config, tenants *tenantregistry.Registry, deps dependencies, workers Workers) (func(), error) {
+	closeAll := func() {}
+	logger := a.Logger()
+	if workers.Ingest {
+		ingest, err := NewIngestConsumer(deps.api, cfg, logger)
+		if err != nil {
+			return closeAll, err
+		}
+		a.AddWorker(ingest)
+	}
+	if workers.Access {
+		access, err := NewAccessConsumer(deps.api, cfg, logger)
+		if err != nil {
+			return closeAll, err
+		}
+		a.AddWorker(access)
+	}
+	var loops []TenantLoop
+	if workers.Relay {
+		producer, err := newProducer(cfg)
+		if err != nil {
+			return closeAll, err
+		}
+		closeAll = producer.Close
+		loops = append(loops, newRelayLoop(deps.jobs, producer, cfg, logger))
+	}
+	loops = append(loops, buildJobLoops(cfg, deps, workers, logger)...)
+	if workers.Retention {
+		loops = append(loops, buildRetentionLoops(a, cfg, deps, logger)...)
+	}
+	if len(loops) > 0 {
+		a.AddWorker(newTenantSupervisor(tenants, loops, cfg.TenantScanInterval, logger))
+	}
+	return closeAll, nil
+}
+
+// newProducer creates the topics Kiroku publishes before the relay sends to them.
+func newProducer(cfg Config) (*kgo.Client, error) {
+	producer, err := relay.NewProducer(cfg.KafkaBrokers)
+	if err != nil {
+		return nil, fmt.Errorf("create kafka producer: %w", err)
+	}
+	if err = auditkafka.EnsureTopics(context.Background(), producer, cfg.KafkaReplication); err != nil {
+		producer.Close()
+		return nil, err
+	}
+	return producer, nil
+}
+
+func newRelayLoop(db *pgstore.DB, producer relay.Producer, cfg Config, logger *slog.Logger) TenantLoop {
+	return TenantLoop{Name: "outbox-relay", Interval: cfg.RelayInterval, Build: func(tenant tenancy.Tenant) (func(context.Context) error, error) {
+		r, err := relay.New(relay.NewPostgresSource(db, tenant), producer, relay.Config{Source: eventSource, Logger: logger.With("component", "outbox-relay")})
+		if err != nil {
+			return nil, err
+		}
+		return r.RelayPending, nil
+	}}
+}
+
+// buildJobLoops are the loops of the jobs role; the ones that need object storage or the key port do not start
+// without them.
+func buildJobLoops(cfg Config, deps dependencies, workers Workers, logger *slog.Logger) []TenantLoop {
+	var loops []TenantLoop
+	if !workers.goesThroughTenants() {
+		return loops
+	}
+	store := auditpg.NewStore(deps.jobs)
+	clk := clock.System()
+	if workers.Checkpoint && deps.signer == nil {
+		logger.Warn("checkpoint worker off: no key port configured")
+	}
+	if workers.Checkpoint && deps.signer != nil {
+		sign := command.NewSignCheckpoints(command.SignCheckpointsDeps{
+			UnitOfWork: store, Checkpoints: store, Entries: store, Signer: deps.signer, Clock: clk, Logger: logger,
+		})
+		loops = append(loops, runEveryTenant("checkpoint", cfg.CheckpointInterval, sign.Execute))
+	}
+	if (workers.Archive || workers.Export) && deps.objects == nil {
+		logger.Warn("archive and export workers off: no object storage configured")
+		return loops
+	}
+	if workers.Archive {
+		archive := command.NewArchiveMonths(command.ArchiveMonthsDeps{
+			UnitOfWork: store, Archives: store, Checkpoints: store, Settings: store, Objects: deps.objects, Clock: clk, Logger: logger,
+		})
+		loops = append(loops, runEveryTenant("archive", cfg.ArchiveInterval, archive.Execute))
+	}
+	if workers.Export {
+		export := command.NewRunExports(command.RunExportsDeps{
+			UnitOfWork: store, Exports: store, Entries: store, Objects: deps.objects, Clock: clk, Logger: logger,
+		})
+		loops = append(loops, runEveryTenant("export", cfg.ExportInterval, export.Execute))
+	}
+	return loops
+}
+
+// buildRetentionLoops runs on the owner's role: the purge of each tenant and, once for the schema, the monthly
+// partitions ahead and the drop of the empty ones behind (ADR 23 section 10).
+func buildRetentionLoops(a *app.App, cfg Config, deps dependencies, logger *slog.Logger) []TenantLoop {
+	clk := clock.System()
+	partitions := auditpg.NewPartitions(deps.partitions, cfg.Schema+"_"+schemaSuffix)
+	a.AddWorker(app.NewPollingLoop(partitionsLoopName, cfg.RetentionInterval, logger, command.NewMaintainPartitions(partitions, clk, logger).Execute))
+	store := auditpg.NewStore(deps.maintenance)
+	purge := command.NewPurgeExpired(store, store, clk, logger)
+	return []TenantLoop{runEveryTenant("retention", cfg.RetentionInterval, purge.Execute)}
+}

@@ -1,0 +1,39 @@
+# Reference pipeline of the OTel Collector (contrib) for the access trail (ADR 23 section 4): it keeps only the log
+# records marked kumi.audit=access and writes them, as OTLP/JSON ExportLogsServiceRequest messages, to kumi.access.v1,
+# which Kiroku's access consumer reads. Merge it into the collector's configuration next to the regular logs pipeline.
+receivers:
+  otlp:
+    protocols:
+      grpc: {}
+      http: {}
+
+processors:
+  filter/kumi-access:
+    error_mode: ignore
+    logs:
+      log_record:
+        - 'attributes["kumi.audit"] != "access"'
+  batch/kumi-access:
+    timeout: 1s
+    send_batch_size: 512
+
+exporters:
+  kafka/kumi-access:
+    brokers: ["redpanda.kumi-infra.svc.cluster.local:9092"]
+    logs:
+      topic: kumi.access.v1
+      encoding: otlp_json
+    producer:
+      required_acks: -1
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 0s
+    sending_queue:
+      enabled: true
+
+service:
+  pipelines:
+    logs/kumi-access:
+      receivers: [otlp]
+      processors: [filter/kumi-access, batch/kumi-access]
+      exporters: [kafka/kumi-access]
