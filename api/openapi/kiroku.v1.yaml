@@ -1,0 +1,2898 @@
+components:
+  schemas:
+    ActorDocument:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        type:
+          type: string
+      required:
+        - id
+        - type
+      type: object
+    ArchiveRef:
+      additionalProperties: false
+      properties:
+        first_seq:
+          format: int64
+          type: integer
+        last_hash:
+          type: string
+        last_seq:
+          format: int64
+          type: integer
+        manifest:
+          description: Object key of the manifest in the archive bucket
+          type: string
+        month:
+          description: yyyy-mm
+          type: string
+      required:
+        - month
+        - first_seq
+        - last_seq
+        - last_hash
+        - manifest
+      type: object
+    Break:
+      additionalProperties: false
+      properties:
+        reason:
+          description: "hash_mismatch: the entry changed; broken_link: its prev_hash is not the hash before it; gap: an entry is missing"
+          enum:
+            - hash_mismatch
+            - broken_link
+            - gap
+          type: string
+        seq:
+          description: The first seq that does not hold
+          format: int64
+          type: integer
+      required:
+        - seq
+        - reason
+      type: object
+    CheckpointDocument:
+      additionalProperties: false
+      properties:
+        at:
+          format: date-time
+          type: string
+        chain:
+          type: string
+        id:
+          type: string
+        kid:
+          type: string
+        record_hash:
+          type: string
+        seq:
+          format: int64
+          type: integer
+        signature:
+          type: string
+      required:
+        - id
+        - chain
+        - seq
+        - record_hash
+        - at
+        - kid
+        - signature
+      type: object
+    CheckpointList:
+      additionalProperties: false
+      properties:
+        data:
+          items:
+            $ref: "#/components/schemas/CheckpointDocument"
+          type: array
+        page:
+          $ref: "#/components/schemas/Page"
+      required:
+        - data
+        - page
+      type: object
+    EntryDocument:
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+        actor:
+          $ref: "#/components/schemas/ActorDocument"
+        chain:
+          type: string
+        client_ip:
+          type: string
+        details:
+          additionalProperties: {}
+          type: object
+        error_code:
+          type: string
+        event_id:
+          type: string
+        id:
+          type: string
+        integrity:
+          $ref: "#/components/schemas/Integrity"
+        kind:
+          type: string
+        occurred_at:
+          format: date-time
+          type: string
+        recorded_at:
+          format: date-time
+          type: string
+        result:
+          type: string
+        source:
+          type: string
+        target:
+          $ref: "#/components/schemas/TargetDocument"
+        trace_id:
+          type: string
+      required:
+        - id
+        - chain
+        - kind
+        - source
+        - event_id
+        - action
+        - target
+        - actor
+        - result
+        - occurred_at
+        - recorded_at
+        - details
+        - integrity
+      type: object
+    EntryList:
+      additionalProperties: false
+      properties:
+        data:
+          items:
+            $ref: "#/components/schemas/EntryDocument"
+          type: array
+        page:
+          $ref: "#/components/schemas/Page"
+      required:
+        - data
+        - page
+      type: object
+    EntryVerification:
+      additionalProperties: false
+      properties:
+        anchor:
+          enum:
+            - genesis
+            - archive
+            - hot_start
+            - entry
+          type: string
+        broken:
+          $ref: "#/components/schemas/Break"
+        chain:
+          enum:
+            - change
+            - access
+          type: string
+        entry_id:
+          format: uuid
+          type: string
+        ok:
+          type: boolean
+        seq:
+          format: int64
+          type: integer
+      required:
+        - ok
+        - entry_id
+        - chain
+        - seq
+        - anchor
+      type: object
+    Export:
+      additionalProperties: false
+      properties:
+        completed_at:
+          format: date-time
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        entry_count:
+          format: int64
+          type: integer
+        error:
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        format:
+          enum:
+            - csv
+            - ndjson
+          type: string
+        id:
+          format: uuid
+          type: string
+        size_bytes:
+          format: int64
+          type: integer
+        status:
+          enum:
+            - pending
+            - ready
+            - failed
+            - expired
+          type: string
+      required:
+        - id
+        - format
+        - status
+        - entry_count
+        - size_bytes
+        - created_at
+        - expires_at
+      type: object
+    ExportRequest:
+      additionalProperties: false
+      properties:
+        action:
+          maxLength: 255
+          type: string
+        actor:
+          description: Actor id
+          maxLength: 255
+          type: string
+        format:
+          enum:
+            - csv
+            - ndjson
+          type: string
+        from:
+          description: Entries recorded at or after
+          format: date-time
+          type: string
+        kind:
+          enum:
+            - change
+            - access
+          type: string
+        result:
+          enum:
+            - success
+            - failure
+          type: string
+        source:
+          maxLength: 64
+          type: string
+        target_id:
+          maxLength: 255
+          type: string
+        target_type:
+          maxLength: 255
+          type: string
+        to:
+          description: Entries recorded before
+          format: date-time
+          type: string
+      required:
+        - format
+      type: object
+    FieldError:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        field:
+          type: string
+        message:
+          type: string
+      required:
+        - field
+        - code
+      type: object
+    Integrity:
+      additionalProperties: false
+      properties:
+        data_hash:
+          type: string
+        prev_hash:
+          type: string
+        record_hash:
+          type: string
+        seq:
+          format: int64
+          type: integer
+      required:
+        - seq
+        - prev_hash
+        - record_hash
+        - data_hash
+      type: object
+    JWK:
+      additionalProperties: false
+      properties:
+        alg:
+          enum:
+            - ES256
+          type: string
+        crv:
+          enum:
+            - P-256
+          type: string
+        kid:
+          type: string
+        kty:
+          enum:
+            - EC
+          type: string
+        use:
+          enum:
+            - sig
+          type: string
+        x:
+          type: string
+        "y":
+          type: string
+      required:
+        - kty
+        - crv
+        - x
+        - "y"
+        - kid
+        - alg
+        - use
+      type: object
+    JWKSet:
+      additionalProperties: false
+      properties:
+        keys:
+          items:
+            $ref: "#/components/schemas/JWK"
+          type: array
+      required:
+        - keys
+      type: object
+    Page:
+      additionalProperties: false
+      properties:
+        has_more:
+          type: boolean
+        next_cursor:
+          description: Present when has_more is true
+          type: string
+      required:
+        - has_more
+      type: object
+    Problem:
+      additionalProperties: false
+      properties:
+        code:
+          description: "Catalog code, KUMI-NNNN or <PRODUCT>-NNNN: decide by it"
+          type: string
+        detail:
+          description: What happened in this request
+          type: string
+        errors:
+          description: Fields that failed validation
+          items:
+            $ref: "#/components/schemas/FieldError"
+          type: array
+        instance:
+          description: Path of the request
+          type: string
+        status:
+          description: HTTP status
+          format: int64
+          type: integer
+        title:
+          description: Title of the catalog code; never decide by it
+          type: string
+        trace_id:
+          description: Trace of the request
+          type: string
+        type:
+          description: URI of the error, https://kumi.dev/errors/<code>
+          type: string
+      required:
+        - type
+        - title
+        - status
+        - code
+      type: object
+    Settings:
+      additionalProperties: false
+      properties:
+        access_hot_days:
+          format: int64
+          type: integer
+        access_reads:
+          description: "Which successful reads go to the trail: of sensitive routes, all of them, or none. Denials always do."
+          enum:
+            - sensitive
+            - all
+            - none
+          type: string
+        archive_years:
+          format: int64
+          type: integer
+        change_hot_days:
+          format: int64
+          type: integer
+        stream_kinds:
+          description: Kinds of entry also published on kiroku.entry.v1
+          items:
+            type: string
+          type: array
+        updated_at:
+          format: date-time
+          type: string
+        version:
+          description: 0 while the tenant never changed the defaults
+          format: int64
+          type: integer
+      required:
+        - access_reads
+        - stream_kinds
+        - change_hot_days
+        - access_hot_days
+        - archive_years
+        - version
+      type: object
+    TargetDocument:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+      required:
+        - type
+        - id
+      type: object
+    UpdateSettingsRequest:
+      additionalProperties: false
+      properties:
+        access_hot_days:
+          format: int64
+          maximum: 395
+          minimum: 1
+          type: integer
+        access_reads:
+          enum:
+            - sensitive
+            - all
+            - none
+          type: string
+        archive_years:
+          format: int64
+          maximum: 10
+          minimum: 1
+          type: integer
+        change_hot_days:
+          format: int64
+          maximum: 3650
+          minimum: 30
+          type: integer
+        stream_kinds:
+          items:
+            enum:
+              - change
+              - access
+            type: string
+          maxItems: 2
+          type: array
+      type: object
+    VerifyRequest:
+      additionalProperties: false
+      properties:
+        chain:
+          description: The chain to verify
+          enum:
+            - change
+            - access
+          type: string
+        from_seq:
+          description: First seq of the range; 1 when absent
+          format: int64
+          minimum: 1
+          type: integer
+        to_seq:
+          description: Last seq of the range; the head of the chain when absent
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - chain
+      type: object
+    VerifyResult:
+      additionalProperties: false
+      properties:
+        anchor:
+          description: "What the first entry was linked to: the genesis, an archived month, the entry before the range, or nothing known (the older entries expired without an archive)"
+          enum:
+            - genesis
+            - archive
+            - hot_start
+            - entry
+          type: string
+        archive:
+          $ref: "#/components/schemas/ArchiveRef"
+          description: The archived month the range starts after, when it starts before the hot part
+        broken:
+          $ref: "#/components/schemas/Break"
+        chain:
+          enum:
+            - change
+            - access
+          type: string
+        checked:
+          description: Entries whose hash and link were checked
+          format: int64
+          type: integer
+        checkpoint:
+          $ref: "#/components/schemas/CheckpointDocument"
+          description: The nearest signed checkpoint covering the end of the range
+        from_seq:
+          format: int64
+          type: integer
+        ok:
+          type: boolean
+        to_seq:
+          format: int64
+          type: integer
+      required:
+        - ok
+        - chain
+        - from_seq
+        - to_seq
+        - checked
+        - anchor
+      type: object
+  securitySchemes:
+    bearerAuth:
+      bearerFormat: JWT
+      description: The `tid` claim selects the tenant.
+      scheme: bearer
+      type: http
+info:
+  contact:
+    name: Kumi
+    url: https://kumi.dev
+  description: |-
+    The audit trail of Kiroku: who did what in every Kumi product, per tenant, append only and chained by hash.
+
+    ## Tenant
+    The tenant comes only from the `tid` claim of the access token. It never appears in the path, the body or a header. The scope of each operation is in its `security` requirement (`bearerAuth`).
+
+    ## Entries and chains
+    Every entry belongs to one of the tenant's two chains: `change` (the facts of the products, successful or denied) and `access` (denied requests and, by the read policy, successful reads). Each chain numbers its entries with `seq`, without gaps, in the order they were recorded. `integrity.record_hash` is `SHA-256("kiroku.v1\n" ‖ prev_hash ‖ "\n" ‖ canonical JSON ‖ "\n" ‖ data_hash)` in hex, where the canonical JSON has the sorted keys `tenant_id`, `chain`, `seq`, `event_id`, `source`, `kind`, `action`, `target_type`, `target_id`, `actor_id`, `actor_type`, `result`, `error_code`, `client_ip`, `trace_id`, `occurred_at`, `recorded_at` (RFC 3339, UTC, nine fraction digits) and `details`. The `prev_hash` of the first entry is 64 zeros. `actor.label` is not hashed: it can be erased.
+
+    Of a product's resource, `details.changes` keeps before and after of the fields that are not personal and only `{"personal": true}` for a personal field that changed. The first fact of a resource is a baseline (`details.baseline`).
+
+    ## Verify and checkpoints
+    `POST /kiroku/v1/verify` recomputes every hash of a range and answers the first broken `seq` with the reason (`hash_mismatch`, `broken_link`, `gap`). Once a day the head of each chain that moved is signed with ES256 (a compact JWS); `GET /kiroku/v1/checkpoints/keys` is the JWK Set that verifies them.
+
+    ## Retention, archive and exports
+    Changes stay `change_hot_days` (395 by default) in the hot trail and `archive_years` in monthly archives under object lock; accesses stay `access_hot_days` (90). After a purge the chain goes on: the first hot entry links to the last hash of the archived month before it. An export (`csv` or `ndjson`) is written in the background and kept 7 days.
+
+    ## Errors
+    All errors are `application/problem+json` (RFC 9457). Decide by `code`, never by `title` or `detail`. Each operation lists the codes it can return in `x-kumi-error-codes`.
+  license:
+    identifier: LicenseRef-Proprietary
+    name: Proprietary
+  title: Kumi Audit API
+  version: 1.0.0
+openapi: 3.1.0
+paths:
+  /kiroku/v1/checkpoints:
+    get:
+      operationId: listCheckpoints
+      parameters:
+        - description: The chain of the checkpoints
+          explode: false
+          in: query
+          name: chain
+          schema:
+            default: change
+            description: The chain of the checkpoints
+            enum:
+              - change
+              - access
+            type: string
+        - description: Checkpoints per page
+          explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            description: Checkpoints per page
+            format: int32
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: Opaque value of page.next_cursor
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: Opaque value of page.next_cursor
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckpointList"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+                KUMI-0011:
+                  summary: Invalid cursor
+                  value:
+                    code: KUMI-0011
+                    status: 400
+                    title: Invalid cursor
+                    type: https://kumi.dev/errors/KUMI-0011
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                          - KUMI-0011
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:audit:verify
+      summary: List the signed checkpoints of a chain
+      tags:
+        - integrity
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0011
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: query
+  /kiroku/v1/checkpoints/keys:
+    get:
+      operationId: listCheckpointKeys
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JWKSet"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:audit:verify
+      summary: The public keys that verify the checkpoints
+      tags:
+        - integrity
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: query
+  /kiroku/v1/entries:
+    get:
+      operationId: listEntries
+      parameters:
+        - description: Entries recorded at or after
+          explode: false
+          in: query
+          name: from
+          schema:
+            description: Entries recorded at or after
+            format: date-time
+            type: string
+        - description: Entries recorded before
+          explode: false
+          in: query
+          name: to
+          schema:
+            description: Entries recorded before
+            format: date-time
+            type: string
+        - description: "The product the entry came from: kura, kagi, kanri, nagare, kiroku"
+          explode: false
+          in: query
+          name: source
+          schema:
+            description: "The product the entry came from: kura, kagi, kanri, nagare, kiroku"
+            maxLength: 64
+            type: string
+        - description: Only entries of this chain
+          explode: false
+          in: query
+          name: kind
+          schema:
+            description: Only entries of this chain
+            enum:
+              - change
+              - access
+            type: string
+        - description: "Actor id: the sub of a user, the client_id of an app, the job of the system"
+          explode: false
+          in: query
+          name: actor
+          schema:
+            description: "Actor id: the sub of a user, the client_id of an app, the job of the system"
+            maxLength: 255
+            type: string
+        - description: Exact action, such as kura.transaction.created
+          explode: false
+          in: query
+          name: action
+          schema:
+            description: Exact action, such as kura.transaction.created
+            maxLength: 255
+            type: string
+        - explode: false
+          in: query
+          name: target_type
+          schema:
+            maxLength: 255
+            type: string
+        - explode: false
+          in: query
+          name: target_id
+          schema:
+            maxLength: 255
+            type: string
+        - explode: false
+          in: query
+          name: result
+          schema:
+            enum:
+              - success
+              - failure
+            type: string
+        - description: Entries per page
+          explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            description: Entries per page
+            format: int32
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: Opaque value of page.next_cursor. Only valid with the same filters.
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: Opaque value of page.next_cursor. Only valid with the same filters.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryList"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+                KUMI-0011:
+                  summary: Invalid cursor
+                  value:
+                    code: KUMI-0011
+                    status: 400
+                    title: Invalid cursor
+                    type: https://kumi.dev/errors/KUMI-0011
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                          - KUMI-0011
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:audit:read
+      summary: List the entries of the trail
+      tags:
+        - entries
+      x-kumi-audit: sensitive
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0011
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: query
+  /kiroku/v1/entries/{entry_id}:
+    get:
+      operationId: getEntry
+      parameters:
+        - description: Entry id
+          in: path
+          name: entry_id
+          required: true
+          schema:
+            description: Entry id
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryDocument"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0005:
+                  summary: Resource not found
+                  value:
+                    code: KUMI-0005
+                    status: 404
+                    title: Resource not found
+                    type: https://kumi.dev/errors/KUMI-0005
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0005
+                        type: string
+                    type: object
+          description: Not Found
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:audit:read
+      summary: Get an entry
+      tags:
+        - entries
+      x-kumi-audit: sensitive
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0005
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: query
+  /kiroku/v1/entries/{entry_id}/verify:
+    get:
+      operationId: verifyEntry
+      parameters:
+        - description: Entry id
+          in: path
+          name: entry_id
+          required: true
+          schema:
+            description: Entry id
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntryVerification"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0005:
+                  summary: Resource not found
+                  value:
+                    code: KUMI-0005
+                    status: 404
+                    title: Resource not found
+                    type: https://kumi.dev/errors/KUMI-0005
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0005
+                        type: string
+                    type: object
+          description: Not Found
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:audit:verify
+      summary: Verify the hash of an entry and its link to the one before
+      tags:
+        - integrity
+      x-kumi-audit: sensitive
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0005
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: query
+  /kiroku/v1/exports:
+    post:
+      description: Answers at once with a `pending` export; poll `GET /kiroku/v1/exports/{export_id}` until it is `ready`. The file is kept 7 days. An installation without object storage answers `409` `KIROKU-0004`.
+      operationId: createExport
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportRequest"
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Export"
+          description: Accepted
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "409":
+          content:
+            application/problem+json:
+              examples:
+                KIROKU-0004:
+                  summary: Exports unavailable
+                  value:
+                    code: KIROKU-0004
+                    status: 409
+                    title: Exports unavailable
+                    type: https://kumi.dev/errors/KIROKU-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KIROKU-0004
+                        type: string
+                    type: object
+          description: Conflict
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:exports:write
+      summary: Export the entries a filter selects
+      tags:
+        - exports
+      x-kumi-error-codes:
+        - KIROKU-0004
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: write
+  /kiroku/v1/exports/{export_id}:
+    get:
+      operationId: getExport
+      parameters:
+        - description: Export id
+          in: path
+          name: export_id
+          required: true
+          schema:
+            description: Export id
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Export"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0005:
+                  summary: Resource not found
+                  value:
+                    code: KUMI-0005
+                    status: 404
+                    title: Resource not found
+                    type: https://kumi.dev/errors/KUMI-0005
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0005
+                        type: string
+                    type: object
+          description: Not Found
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:audit:read
+      summary: Get the state of an export
+      tags:
+        - exports
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0005
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: query
+  /kiroku/v1/exports/{export_id}/content:
+    get:
+      operationId: getExportContent
+      parameters:
+        - description: Export id
+          in: path
+          name: export_id
+          required: true
+          schema:
+            description: Export id
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/x-ndjson:
+              schema:
+                type: string
+            text/csv:
+              schema:
+                type: string
+          description: The export file
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0005:
+                  summary: Resource not found
+                  value:
+                    code: KUMI-0005
+                    status: 404
+                    title: Resource not found
+                    type: https://kumi.dev/errors/KUMI-0005
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0005
+                        type: string
+                    type: object
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              examples:
+                KIROKU-0002:
+                  summary: Export not ready
+                  value:
+                    code: KIROKU-0002
+                    status: 409
+                    title: Export not ready
+                    type: https://kumi.dev/errors/KIROKU-0002
+                KIROKU-0004:
+                  summary: Exports unavailable
+                  value:
+                    code: KIROKU-0004
+                    status: 409
+                    title: Exports unavailable
+                    type: https://kumi.dev/errors/KIROKU-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KIROKU-0002
+                          - KIROKU-0004
+                        type: string
+                    type: object
+          description: Conflict
+        "410":
+          content:
+            application/problem+json:
+              examples:
+                KIROKU-0003:
+                  summary: Export expired
+                  value:
+                    code: KIROKU-0003
+                    status: 410
+                    title: Export expired
+                    type: https://kumi.dev/errors/KIROKU-0003
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KIROKU-0003
+                        type: string
+                    type: object
+          description: Gone
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:audit:read
+      summary: Download an export
+      tags:
+        - exports
+      x-kumi-audit: sensitive
+      x-kumi-error-codes:
+        - KIROKU-0002
+        - KIROKU-0003
+        - KIROKU-0004
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0005
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: query
+  /kiroku/v1/settings:
+    get:
+      operationId: getSettings
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:audit:read
+      summary: Get the audit settings of the tenant
+      tags:
+        - settings
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: query
+    put:
+      description: "Only the fields sent change. The read policy reaches every product in seconds through `kiroku.settings.v1`; the change itself is an entry of the tenant's trail with before and after. Retention has floors: `change_hot_days` at least 30, `access_hot_days` from 1 to 395, `archive_years` from 1 to 10."
+      operationId: updateSettings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSettingsRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "422":
+          content:
+            application/problem+json:
+              examples:
+                KIROKU-0001:
+                  summary: Invalid settings
+                  value:
+                    code: KIROKU-0001
+                    status: 422
+                    title: Invalid settings
+                    type: https://kumi.dev/errors/KIROKU-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KIROKU-0001
+                        type: string
+                    type: object
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:settings:write
+      summary: Change the audit settings of the tenant
+      tags:
+        - settings
+      x-kumi-error-codes:
+        - KIROKU-0001
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: write
+  /kiroku/v1/verify:
+    post:
+      description: Recomputes every hash from `from_seq` to `to_seq` (the head when absent) and checks every link. `ok` false names the first broken `seq` and the reason. A range that starts before the hot part starts from the last hash of the archived month before it, named in `archive`.
+      operationId: verifyChain
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyResult"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                        type: string
+                    type: object
+          description: Forbidden
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - kiroku:audit:verify
+      summary: Verify a range of a chain
+      tags:
+        - integrity
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+      x-kumi-surface: write
+servers:
+  - description: Edge
+    url: https://api.kumi.dev
+tags:
+  - description: The audit trail of the tenant.
+    name: entries
+  - description: Verification of the chains and their signed checkpoints.
+    name: integrity
+  - description: Files of the entries a filter selects.
+    name: exports
+  - description: The tenant's read policy, stream and retention.
+    name: settings
+x-kumi-errors:
+  - code: KIROKU-0001
+    name: invalid_settings
+    status: 422
+    title: Invalid settings
+  - code: KIROKU-0002
+    name: export_not_ready
+    status: 409
+    title: Export not ready
+  - code: KIROKU-0003
+    name: export_expired
+    status: 410
+    title: Export expired
+  - code: KIROKU-0004
+    name: exports_unavailable
+    status: 409
+    title: Exports unavailable
+  - code: KUMI-0001
+    name: validation_failed
+    status: 400
+    title: Validation failed
+  - code: KUMI-0002
+    name: unauthenticated
+    status: 401
+    title: Unauthenticated
+  - code: KUMI-0003
+    name: module_not_contracted
+    status: 403
+    title: Module not contracted
+  - code: KUMI-0004
+    name: insufficient_scope
+    status: 403
+    title: Insufficient scope
+  - code: KUMI-0005
+    name: not_found
+    status: 404
+    title: Resource not found
+  - code: KUMI-0011
+    name: invalid_cursor
+    status: 400
+    title: Invalid cursor
+  - code: KUMI-0012
+    name: quota_exceeded
+    status: 429
+    title: Quota exceeded
+  - code: KUMI-0013
+    name: tenant_not_resolved
+    status: 401
+    title: Tenant not resolved
+  - code: KUMI-0014
+    name: internal_error
+    status: 500
+    title: Internal error
+  - code: KUMI-0015
+    name: unavailable
+    status: 503
+    title: Service unavailable
