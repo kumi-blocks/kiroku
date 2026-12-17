@@ -1,0 +1,86 @@
+version: "2"
+
+run:
+  tests: true
+
+linters:
+  enable:
+    - bodyclose
+    - depguard
+    - errchkjson
+    - gocognit
+    - gocyclo
+    - misspell
+    - nakedret
+    - nilerr
+    - nolintlint
+    - prealloc
+    - predeclared
+    - revive
+    - sloglint
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wastedassign
+  settings:
+    govet:
+      enable:
+        - shadow
+    depguard:
+      rules:
+        audit-boundary:
+          files:
+            - "**/internal/audit/**"
+          deny:
+            - pkg: github.com/kumi-blocks/kiroku/internal/platform/bootstrap
+              desc: só o bootstrap monta os módulos (ADR-0004)
+        platform-boundary:
+          files:
+            - "**/internal/platform/**"
+            - "!**/internal/platform/bootstrap/**"
+          deny:
+            - pkg: github.com/kumi-blocks/kiroku/internal/audit
+              desc: platform não conhece módulos; só o bootstrap os monta (ADR-0004)
+        domain:
+          files:
+            - "**/internal/*/domain/**"
+          deny:
+            - pkg: github.com/kumi-blocks/kiroku/internal/platform
+              desc: domain não depende de platform (ADR-0004)
+            - pkg: github.com/kumi-blocks/kiroku/internal/audit/adapters
+              desc: domain não depende de adapters (ADR-0004)
+            - pkg: github.com/kumi-blocks/kiroku/internal/audit/command
+              desc: domain não depende de casos de uso (ADR-0004)
+            - pkg: github.com/kumi-blocks/kiroku/internal/audit/query
+              desc: domain não depende de casos de uso (ADR-0004)
+            - pkg: github.com/kumi-blocks/kiroku/internal/audit/httpapi
+              desc: domain não depende de adapters (ADR-0004)
+        read-side:
+          files:
+            - "**/internal/*/query/**"
+          deny:
+            - pkg: github.com/kumi-blocks/kiroku/internal/audit/command
+              desc: leitura não chama o lado de escrita (ADR-0004)
+        write-side:
+          files:
+            - "**/internal/*/command/**"
+          deny:
+            - pkg: github.com/kumi-blocks/kiroku/internal/audit/query
+              desc: escrita não chama o lado de leitura (ADR-0004)
+    gocognit:
+      min-complexity: 20
+    gocyclo:
+      min-complexity: 15
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    sloglint:
+      no-mixed-args: true
+      kv-only: true
+      static-msg: true
+      msg-style: lowercased
+      key-naming-case: snake
+  exclusions:
+    presets:
+      - comments
+      - std-error-handling
