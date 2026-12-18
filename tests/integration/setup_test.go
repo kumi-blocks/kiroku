@@ -47,7 +47,7 @@ var (
 	adminURL       string
 	objectsCfg     objectstore.Config
 	tenants        *tenanttest.Fixture
-	factTopics     = []string{"kura.holder.v1", "kura.transaction.v1", "kagi.audit.v1"}
+	factTopics     = []string{"kura.holder.v1", "kura.transaction.v1", "kagi.audit.v1", "kanri.audit.v1"}
 )
 
 func TestMain(m *testing.M) {
