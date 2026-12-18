@@ -45,7 +45,7 @@ const apiDescription = "The audit trail of Kiroku: who did what in every Kumi pr
 	"`SHA-256(\"kiroku.v1\\n\" ‖ prev_hash ‖ \"\\n\" ‖ canonical JSON ‖ \"\\n\" ‖ data_hash)` in hex, where the canonical JSON has " +
 	"the sorted keys `tenant_id`, `chain`, `seq`, `event_id`, `source`, `kind`, `action`, `target_type`, `target_id`, `actor_id`, " +
 	"`actor_type`, `result`, `error_code`, `client_ip`, `trace_id`, `occurred_at`, `recorded_at` (RFC 3339, UTC, nine fraction " +
-	"digits) and `details`. The `prev_hash` of the first entry is 64 zeros. `actor.label` is not hashed: it can be erased.\n\n" +
+	"digits) and `details`. The `prev_hash` of the first entry is 64 zeros. `actor.label` is the current display name of the actor (never an email): it is not hashed and can be erased.\n\n" +
 	"Of a product's resource, `details.changes` keeps before and after of the fields that are not personal and only " +
 	"`{\"personal\": true}` for a personal field that changed. The first fact of a resource is a baseline (`details.baseline`).\n\n" +
 	"## Verify and checkpoints\n" +

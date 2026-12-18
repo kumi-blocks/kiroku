@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
@@ -56,7 +57,7 @@ WHERE e.chain = $1 AND e.seq BETWEEN $2 AND $3 ORDER BY e.seq LIMIT $4`
 
 	readFirstSeq = `SELECT min(seq) FROM entries WHERE chain = $1`
 
-	maxLabelBytes = 320
+	maxLabelLength = 320
 )
 
 func (s *Store) LockChainHead(ctx context.Context, chain domain.Chain) (domain.ChainHead, error) {
@@ -162,8 +163,8 @@ func (s *Store) SaveTargetState(ctx context.Context, state domain.TargetState, n
 }
 
 func (s *Store) SaveActorLabel(ctx context.Context, actorID, label string, now time.Time) error {
-	if len(label) > maxLabelBytes {
-		label = label[:maxLabelBytes]
+	if utf8.RuneCountInString(label) > maxLabelLength {
+		label = string([]rune(label)[:maxLabelLength])
 	}
 	return s.runOperation(ctx, "save_actor_label", func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, saveActorLabel, actorID, label, now); err != nil {

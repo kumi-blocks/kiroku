@@ -44,6 +44,8 @@ import (
 const (
 	loopTick    = 100 * time.Millisecond
 	waitTimeout = 30 * time.Second
+
+	testActorName = "Bia Lima"
 )
 
 var allScopes = []string{"kiroku:audit:read", "kiroku:audit:verify", "kiroku:exports:write", "kiroku:settings:write"}
@@ -213,7 +215,7 @@ func (k *kiroku) callWith(tenant tenancy.Tenant, method, path string, body any, 
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if len(scopes) > 0 {
-		authtest.SetToken(req, tenant.ID, scopes...)
+		req.Header.Set("Authorization", "Bearer "+authtest.Default().SignToken(authtest.Token{TenantID: tenant.ID, Scopes: scopes, Name: testActorName}))
 	}
 	rec := httptest.NewRecorder()
 	k.router.ServeHTTP(rec, req)
@@ -434,16 +436,21 @@ func newKuraFact(eventType, aggregate, aggID string, version int64, payload stri
 
 func newKagiFact(t *testing.T, tenant tenancy.Tenant, f auditfact.Fact) fact {
 	t.Helper()
-	headers, err := cloudevent.BuildHeaders(context.Background(), cloudevent.Actor{ID: "operator-1", Type: "user"})
+	return newAuditFact(t, tenant, "kagi", cloudevent.Actor{ID: "operator-1", Type: "user"}, f)
+}
+
+func newAuditFact(t *testing.T, tenant tenancy.Tenant, product string, actor cloudevent.Actor, f auditfact.Fact) fact {
+	t.Helper()
+	headers, err := cloudevent.BuildHeaders(context.Background(), actor)
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg, err := auditfact.BuildMessage("kagi", tenant.ID, f, headers)
+	msg, err := auditfact.BuildMessage(product, tenant.ID, f, headers)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return fact{id: msg.ID, eventType: msg.EventType, topic: msg.Topic, aggregate: msg.AggregateType, aggID: msg.AggregateID,
-		version: msg.AggregateVersion, actor: cloudevent.Actor{ID: "operator-1", Type: "user"}, payload: msg.Payload}
+		version: msg.AggregateVersion, actor: actor, payload: msg.Payload}
 }
 
 func publish(t *testing.T, tenant tenancy.Tenant, source string, facts ...fact) {

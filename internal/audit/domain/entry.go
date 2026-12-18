@@ -46,8 +46,8 @@ const (
 	SourceKiroku = "kiroku"
 )
 
-// Actor is who caused the entry. The label (an email, a name) never goes into the entry: it lives in actor_labels,
-// can be erased, and is joined on read.
+// Actor is who caused the entry. The label is the display name of a person or app, never an email; it never goes
+// into the entry: it lives in actor_labels, can be erased, and is joined on read.
 type Actor struct {
 	ID    string
 	Type  string

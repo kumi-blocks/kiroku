@@ -1,6 +1,7 @@
 package command
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -28,6 +29,7 @@ type IngestFactDeps struct {
 
 // IngestFact turns a fact from the products into a change entry (ADR 23 section 8): an audit fact keeps its own
 // action, result and details; a domain fact becomes the diff of its aggregate against the last state Kiroku saw.
+// The operator's name of an older producer never goes into the hashed details: it is the erasable label (ADR 27).
 type IngestFact struct {
 	deps IngestFactDeps
 }
@@ -78,11 +80,13 @@ func buildAuditDraft(name cloudevent.TypeName, in IngestFactInput) (domain.Draft
 	if details == nil {
 		details = map[string]any{}
 	}
+	label := fact.ActorLabel
 	if fact.Operator != nil {
 		details["operator"] = map[string]any{
-			"id": fact.Operator.ID, "name": fact.Operator.Name, "role": fact.Operator.Role,
-			"reason": fact.Operator.Reason, "mfa": fact.Operator.MFA, "approved_by": fact.Operator.ApprovedBy,
+			"id": fact.Operator.ID, "role": fact.Operator.Role, "reason": fact.Operator.Reason,
+			"mfa": fact.Operator.MFA, "approved_by": fact.Operator.ApprovedBy,
 		}
+		label = cmp.Or(label, fact.Operator.Name)
 	}
 	addIfSet(details, "reason", fact.Reason)
 	addIfSet(details, "channel", fact.Channel)
@@ -100,7 +104,7 @@ func buildAuditDraft(name cloudevent.TypeName, in IngestFactInput) (domain.Draft
 		Action:     prefixAction(name.Product, fact.Action),
 		TargetType: fact.TargetType,
 		TargetID:   fact.TargetID,
-		Actor:      domain.Actor{ID: in.Event.Actor.ID, Type: in.Event.Actor.Type, Label: fact.ActorLabel},
+		Actor:      domain.Actor{ID: in.Event.Actor.ID, Type: in.Event.Actor.Type, Label: label},
 		Result:     fact.Result,
 		ErrorCode:  fact.ErrorCode,
 		ClientIP:   fact.ClientIP,

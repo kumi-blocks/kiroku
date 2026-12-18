@@ -10,6 +10,7 @@ import (
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-events/go/auditfact"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 
 	"github.com/kumi-blocks/kiroku/internal/audit/domain"
@@ -34,14 +35,20 @@ func TestTrailOfKuraKagiAndAnAccess(t *testing.T) {
 		ActorLabel: "Operator One", ClientIP: "10.1.2.3", Reason: "scheduled", OccurredAt: time.Now().UTC(),
 		Details: map[string]any{"app_name": "billing"},
 	}))
+	publish(t, tenant, "/kanri", newAuditFact(t, tenant, "kanri", cloudevent.Actor{ID: "operator-2", Type: "user"}, auditfact.Fact{
+		ID: ids.NewV7(), Action: "tenant.suspended", TargetType: "tenant", TargetID: tenant.ID.String(), Result: auditfact.ResultSuccess,
+		Operator:   &auditfact.Operator{ID: "operator-2", Name: "Operator Two", Role: auditfact.RoleKumiOperator, Reason: "payment", MFA: true},
+		OccurredAt: time.Now().UTC(),
+	}))
 
-	changes := k.waitForEntries(tenant, "kind=change", 4)
+	changes := k.waitForEntries(tenant, "kind=change", 5)
 	byAction := map[string]domain.EntryDocument{}
 	for _, e := range changes {
 		byAction[e.Action] = e
 	}
 	checkHolderEntries(t, k, tenant, byAction, holderID)
 	checkKagiEntry(t, byAction["kagi.app.secret_rotated"])
+	checkOperatorEntry(t, byAction["kanri.tenant.suspended"])
 	checkAccessEntry(t, k, tenant)
 	for _, chain := range []domain.Chain{domain.ChainChange, domain.ChainAccess} {
 		if result := k.verify(tenant, chain); !result.OK || result.Anchor != domain.AnchorGenesis || result.Checked < 1 {
@@ -76,6 +83,18 @@ func checkKagiEntry(t *testing.T, kagi domain.EntryDocument) {
 	}
 	if kagi.Details["reason"] != "scheduled" || kagi.Details["app_name"] != "billing" {
 		t.Fatalf("kagi details = %v", kagi.Details)
+	}
+}
+
+// checkOperatorEntry wants the operator name of an older producer as the erasable label, out of the hashed details.
+func checkOperatorEntry(t *testing.T, e domain.EntryDocument) {
+	t.Helper()
+	operator, _ := e.Details["operator"].(map[string]any)
+	if e.Actor.Label != "Operator Two" || operator == nil || operator["id"] != "operator-2" || operator["mfa"] != true {
+		t.Fatalf("operator entry = %+v", e)
+	}
+	if _, ok := operator["name"]; ok {
+		t.Fatalf("the operator name reached the hashed details: %v", operator)
 	}
 }
 
