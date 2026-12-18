@@ -53,8 +53,9 @@ type Export struct {
 	ExpiresAt   time.Time
 }
 
+// BuildExportKey is <tenant>/<id> in the exports bucket.
 func BuildExportKey(tenantID, id ids.UUID) string {
-	return "exports/" + tenantID.String() + "/" + id.String()
+	return tenantID.String() + "/" + id.String()
 }
 
 func (e Export) IsExpired(now time.Time) bool {

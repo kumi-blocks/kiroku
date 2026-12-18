@@ -10,15 +10,18 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-storage/go/storage"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 	"github.com/minio/minio-go/v7"
 
@@ -36,10 +39,11 @@ var hashedFields = []string{
 }
 
 // TestArchivePurgeAndExport archives two closed months under object lock, purges them from Postgres on the owner's
-// role and still verifies the chain from its start through the manifest; then exports what is hot.
+// role and still verifies the chain from its start through the manifest; then exports what is hot to the bucket
+// without lock.
 func TestArchivePurgeAndExport(t *testing.T) {
-	objects := newObjectStore(t)
-	k := startKiroku(t, options{objects: objects})
+	archives, exports := openStores(t)
+	k := startKiroku(t, options{exports: exports})
 	tenant, other := newTenant(), newTenant()
 	logger := slog.New(slog.DiscardHandler)
 	threeMonthsAgo := domain.MonthStart(time.Now().UTC()).AddDate(0, -3, 0)
@@ -58,18 +62,19 @@ func TestArchivePurgeAndExport(t *testing.T) {
 	ctx := tenancy.WithTenant(context.Background(), tenant)
 	store := k.store()
 	archive := command.NewArchiveMonths(command.ArchiveMonthsDeps{
-		UnitOfWork: store, Archives: store, Checkpoints: store, Settings: store, Objects: objects, Clock: clock.System(), Logger: logger,
+		UnitOfWork: store, Archives: store, Checkpoints: store, Settings: store, Archive: archives, Clock: clock.System(), Logger: logger,
 	})
 	if err := archive.Execute(ctx); err != nil {
 		t.Fatal(err)
 	}
-	manifests := readManifests(t, objects, tenant)
+	checkArchiveResumes(t, archive, tenant)
+	manifests := readManifests(t, archives, tenant)
 	if len(manifests) != 2 || manifests[0].FirstPrevHash != domain.GenesisHash || manifests[1].FirstPrevHash != manifests[0].LastHash ||
 		manifests[1].LastHash != archived[3].RecordHash || manifests[0].Count != 2 || manifests[1].Count != 2 {
 		t.Fatalf("manifests = %+v", manifests)
 	}
 	for _, m := range manifests {
-		checkArchiveObject(t, objects, m)
+		checkArchiveObject(t, archives, tenant, m)
 		checkLocked(t, m.Object)
 	}
 
@@ -82,7 +87,63 @@ func TestArchivePurgeAndExport(t *testing.T) {
 	if partition != nil {
 		t.Fatalf("the emptied partition %s was not dropped", *partition)
 	}
-	checkExports(t, k, tenant, objects)
+	checkExports(t, k, tenant, exports)
+}
+
+// checkArchiveResumes runs the job again as if it had failed after storing both objects of each month and before
+// recording them: the locked objects are taken as they are, though the new manifests carry another retain_until.
+func checkArchiveResumes(t *testing.T, archive *command.ArchiveMonths, tenant tenancy.Tenant) {
+	t.Helper()
+	var before []string
+	queryAdmin(t, &before, "SELECT array_agg(manifest_key ORDER BY first_seq) FROM kiroku_kiroku.archives WHERE tenant_id = $1", tenant.ID)
+	execAdmin(t, "DELETE FROM kiroku_kiroku.archives WHERE tenant_id = $1", tenant.ID)
+	if err := archive.Execute(tenancy.WithTenant(context.Background(), tenant)); err != nil {
+		t.Fatalf("archive after a failure before the record: %v", err)
+	}
+	var after []string
+	queryAdmin(t, &after, "SELECT array_agg(manifest_key ORDER BY first_seq) FROM kiroku_kiroku.archives WHERE tenant_id = $1", tenant.ID)
+	if len(after) != 2 || strings.Join(after, ",") != strings.Join(before, ",") {
+		t.Fatalf("archives after the rerun %v, before %v", after, before)
+	}
+}
+
+// TestArchiveRefusesWhatIsNotItsOwn: the exports bucket has no lock, so it cannot hold an archive; an archive key is
+// never overwritten with other bytes; a key of another tenant never reaches the bucket.
+func TestArchiveRefusesWhatIsNotItsOwn(t *testing.T) {
+	minioServer.Configure(t)
+	t.Setenv("STORAGE_REQUIRE_ENCRYPTION", "true")
+	client, err := objectstore.OpenClient(context.Background(), os.LookupEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlocked, err := client.OpenBucket(context.Background(), exportsBucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong, err := objectstore.NewArchiveStore(unlocked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = wrong.CheckLock(context.Background()); err == nil {
+		t.Fatal("the exports bucket passed the lock check")
+	}
+	archives, _ := openStores(t)
+	tenant := newTenant()
+	ctx := tenancy.WithTenant(context.Background(), tenant)
+	key := tenant.ID.String() + "/change/2020-01.ndjson.gz"
+	until := time.Now().Add(time.Hour)
+	for range 2 {
+		if err = archives.PutLocked(ctx, key, []byte("month"), "application/gzip", until); err != nil {
+			t.Fatalf("put of the same month: %v", err)
+		}
+	}
+	if err = archives.PutLocked(ctx, key, []byte("other month"), "application/gzip", until); !errors.Is(err, domain.ErrArchiveObjectDiffers) {
+		t.Fatalf("put of other bytes answered %v", err)
+	}
+	other := newTenant()
+	if err = archives.PutLocked(ctx, other.ID.String()+"/change/2020-01.ndjson.gz", []byte("x"), "application/gzip", until); err == nil {
+		t.Fatal("a key of another tenant was written")
+	}
 }
 
 // checkPurge purges the tenant on the owner's role, a superuser here, which row level security does not hold: the
@@ -109,11 +170,11 @@ func checkPurge(t *testing.T, k *kiroku, tenant, other tenancy.Tenant, archivedL
 	}
 }
 
-func checkExports(t *testing.T, k *kiroku, tenant tenancy.Tenant, objects domain.ObjectStore) {
+func checkExports(t *testing.T, k *kiroku, tenant tenancy.Tenant, exports *objectstore.ExportStore) {
 	t.Helper()
 	ctx := tenancy.WithTenant(context.Background(), tenant)
 	store := k.store()
-	run := command.NewRunExports(command.RunExportsDeps{UnitOfWork: store, Exports: store, Entries: store, Objects: objects, Clock: clock.System(), Logger: slog.New(slog.DiscardHandler)})
+	run := command.NewRunExports(command.RunExportsDeps{UnitOfWork: store, Exports: store, Entries: store, Files: exports, Clock: clock.System(), Logger: slog.New(slog.DiscardHandler)})
 	var ndjson, csv httpapi.Export
 	k.callJSON(tenant, http.MethodPost, "/kiroku/v1/exports", map[string]any{"format": "ndjson"}, http.StatusAccepted, &ndjson)
 	k.callJSON(tenant, http.MethodPost, "/kiroku/v1/exports", map[string]any{"format": "csv", "kind": "change"}, http.StatusAccepted, &csv)
@@ -158,18 +219,62 @@ func checkExports(t *testing.T, k *kiroku, tenant tenancy.Tenant, objects domain
 	if len(rows) != 3 || !strings.HasPrefix(rows[0], "id,") {
 		t.Fatalf("csv = %q", csvBody)
 	}
+	checkExportExpires(t, k, tenant, exports, ndjson.ID)
 }
 
-func newObjectStore(t *testing.T) *objectstore.Store {
+// checkExportExpires runs the export job 8 days on: the purge removes the file from the bucket without lock, which
+// would have failed in the archive bucket under a default retention.
+func checkExportExpires(t *testing.T, k *kiroku, tenant tenancy.Tenant, exports *objectstore.ExportStore, id string) {
 	t.Helper()
-	store, err := objectstore.New(objectsCfg)
+	ctx := tenancy.WithTenant(context.Background(), tenant)
+	key := tenant.ID.String() + "/" + id
+	stat, err := openRawBucket(t, exportsBucket).Stat(ctx, key)
+	if err != nil || stat.Metadata[storage.MetadataClass] != objectstore.ExportsClass || stat.Metadata[storage.MetadataTenant] != tenant.ID.String() || stat.SHA256 == "" {
+		t.Fatalf("export object %+v, %v", stat, err)
+	}
+	store := k.store()
+	later := clock.NewFake(time.Now().Add(8 * 24 * time.Hour))
+	run := command.NewRunExports(command.RunExportsDeps{UnitOfWork: store, Exports: store, Entries: store, Files: exports, Clock: later, Logger: slog.New(slog.DiscardHandler)})
+	if err = run.Execute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = exports.Open(ctx, key); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("open of an expired export answered %v", err)
+	}
+}
+
+// openStores opens the two buckets from STORAGE_* as bootstrap does, lock and encryption checked.
+func openStores(t *testing.T) (*objectstore.ArchiveStore, *objectstore.ExportStore) {
+	t.Helper()
+	archives, err := objectstore.NewArchiveStore(openRawBucket(t, archiveBucket))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = store.CheckObjectLock(context.Background()); err != nil {
+	if err = archives.CheckLock(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return store
+	exports, err := objectstore.NewExportStore(openRawBucket(t, exportsBucket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = exports.CheckBucket(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return archives, exports
+}
+
+func openRawBucket(t *testing.T, name string) storage.Bucket {
+	t.Helper()
+	minioServer.Configure(t)
+	client, err := objectstore.OpenClient(context.Background(), os.LookupEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := client.OpenBucket(context.Background(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // recordAccess appends an access entry for tenant at clk's time, as the access consumer does.
@@ -186,7 +291,7 @@ func (k *kiroku) recordAccess(tenant tenancy.Tenant, clk clock.Clock) {
 	}
 }
 
-func readManifests(t *testing.T, objects domain.ObjectStore, tenant tenancy.Tenant) []domain.Manifest {
+func readManifests(t *testing.T, archives *objectstore.ArchiveStore, tenant tenancy.Tenant) []domain.Manifest {
 	t.Helper()
 	rows, err := openPool(t, adminURL).Query(context.Background(), "SELECT manifest_key FROM kiroku_kiroku.archives WHERE tenant_id = $1 ORDER BY first_seq", tenant.ID)
 	if err != nil {
@@ -200,7 +305,7 @@ func readManifests(t *testing.T, objects domain.ObjectStore, tenant tenancy.Tena
 			t.Fatal(err)
 		}
 		var m domain.Manifest
-		if err = json.Unmarshal(readObject(t, objects, key), &m); err != nil {
+		if err = json.Unmarshal(readObject(t, archives, tenant, key), &m); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, m)
@@ -208,9 +313,9 @@ func readManifests(t *testing.T, objects domain.ObjectStore, tenant tenancy.Tena
 	return out
 }
 
-func readObject(t *testing.T, objects domain.ObjectStore, key string) []byte {
+func readObject(t *testing.T, archives *objectstore.ArchiveStore, tenant tenancy.Tenant, key string) []byte {
 	t.Helper()
-	body, _, err := objects.Open(context.Background(), key)
+	body, _, err := archives.Open(tenancy.WithTenant(context.Background(), tenant), key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,9 +329,9 @@ func readObject(t *testing.T, objects domain.ObjectStore, key string) []byte {
 
 // checkArchiveObject verifies a month the way an auditor would, without Kiroku's code: the checksum of the object,
 // then every hash and link from the manifest's first prev_hash.
-func checkArchiveObject(t *testing.T, objects domain.ObjectStore, m domain.Manifest) {
+func checkArchiveObject(t *testing.T, archives *objectstore.ArchiveStore, tenant tenancy.Tenant, m domain.Manifest) {
 	t.Helper()
-	raw := readObject(t, objects, m.Object)
+	raw := readObject(t, archives, tenant, m.Object)
 	sum := sha256.Sum256(raw)
 	if hex.EncodeToString(sum[:]) != m.SHA256 {
 		t.Fatalf("%s: checksum differs from the manifest", m.Object)
@@ -268,7 +373,7 @@ func checkArchiveObject(t *testing.T, objects domain.ObjectStore, m domain.Manif
 // checkLocked asks MinIO to delete the archived version: COMPLIANCE retention refuses it, even to the root user.
 func checkLocked(t *testing.T, key string) {
 	t.Helper()
-	client, err := newMinioClient(objectsCfg)
+	client, err := newMinioClient()
 	if err != nil {
 		t.Fatal(err)
 	}

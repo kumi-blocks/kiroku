@@ -85,10 +85,21 @@ type PartitionMaintainer interface {
 	DropEmptyPartitionsBefore(ctx context.Context, before time.Time) ([]string, error)
 }
 
-// ObjectStore is S3-compatible storage with object lock (ADR 23 section 10).
-type ObjectStore interface {
+// ArchiveStore is the bucket of the monthly archives, under object lock (ADR 23 section 10, ADR 33 decision 3). Keys
+// are the tenant's of ctx.
+type ArchiveStore interface {
+	// PutLocked writes body under compliance retention until retainUntil, never over another object: a key that
+	// already holds the same bytes is a success, one that holds other bytes is ErrArchiveObjectDiffers.
 	PutLocked(ctx context.Context, key string, body []byte, contentType string, retainUntil time.Time) error
-	Put(ctx context.Context, key string, body io.Reader, size int64, contentType string) error
+	Open(ctx context.Context, key string) (io.ReadCloser, int64, error)
+	// CheckLock refuses a bucket without object lock or encryption at rest: an archive there could be deleted.
+	CheckLock(ctx context.Context) error
+}
+
+// ExportStore is the bucket of the exports, without lock: they expire in 7 days (ADR 33 decision 3). Keys are the
+// tenant's of ctx.
+type ExportStore interface {
+	Put(ctx context.Context, key string, body io.Reader, size int64, contentType, digest string) error
 	Open(ctx context.Context, key string) (io.ReadCloser, int64, error)
 	Remove(ctx context.Context, key string) error
 }

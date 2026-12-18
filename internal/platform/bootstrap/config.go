@@ -41,7 +41,8 @@ type Config struct {
 	JobsDatabaseURL string `env:"KIROKU_JOBS_DATABASE_URL"`
 	// MaintenanceDatabaseURL is the owner: the only role that creates and drops partitions and purges (ADR 23 section 6).
 	MaintenanceDatabaseURL string `env:"KIROKU_MAINTENANCE_DATABASE_URL"`
-	Objects                objectstore.Config
+	// Storage names the archive and exports buckets; STORAGE_* configure the provider (ADR 33).
+	Storage objectstore.Config
 	// SigningRing is the key port ring of the checkpoints; the KEYS_* variables configure the port itself.
 	SigningRing        string        `env:"KIROKU_CHECKPOINT_RING" envDefault:"kiroku-checkpoint"`
 	TenantScanInterval time.Duration `env:"KIROKU_TENANT_SCAN_INTERVAL" envDefault:"5s"`
@@ -67,7 +68,7 @@ func CheckConfig(cfg Config) error {
 			problems = append(problems, fmt.Errorf("DATABASE_SCHEMA: %w", err))
 		}
 	}
-	if err := cfg.Objects.Validate(); err != nil {
+	if err := cfg.Storage.Validate(); err != nil {
 		problems = append(problems, err)
 	}
 	for name, d := range map[string]time.Duration{

@@ -56,7 +56,7 @@ type kiroku struct {
 	base     string
 	db       *postgres.DB
 	jobs     *postgres.DB
-	objects  domain.ObjectStore
+	exports  domain.ExportStore
 	signer   domain.CheckpointSigner
 	router   http.Handler
 	recorder *apierr.Recorder
@@ -66,7 +66,7 @@ type kiroku struct {
 type options struct {
 	base     string
 	resolver tenancy.Resolver
-	objects  domain.ObjectStore
+	exports  domain.ExportStore
 	signer   domain.CheckpointSigner
 	reads    accessaudit.PolicySource
 }
@@ -97,7 +97,7 @@ func startKiroku(t *testing.T, opts options) *kiroku {
 	createConsumerTopics(t, eventsapi.ConsumerName+cfg.KafkaGroupSuffix)
 	k := &kiroku{
 		t: t, cfg: cfg, base: opts.base, db: openDB(t, appURL, opts.base), jobs: openDB(t, jobsURL, opts.base),
-		objects: opts.objects, signer: opts.signer, recorder: apierr.NewRecorder(), accesses: &accessLog{},
+		exports: opts.exports, signer: opts.signer, recorder: apierr.NewRecorder(), accesses: &accessLog{},
 	}
 	k.router = k.recorder.Wrap(k.newRouter(opts.resolver, opts.reads))
 	t.Cleanup(k.checkAnsweredCodes)
@@ -167,7 +167,7 @@ func (k *kiroku) newRouter(resolver tenancy.Resolver, reads accessaudit.PolicySo
 		k.t.Fatal(err)
 	}
 	router, err := bootstrap.NewAPIRouter(bootstrap.APIRouterConfig{
-		Routes:   bootstrap.NewAuditRoutes(k.db, k.objects, k.signer, clock.System(), logger),
+		Routes:   bootstrap.NewAuditRoutes(k.db, k.exports, k.signer, clock.System(), logger),
 		Verifier: authtest.NewVerifier(), Resolver: resolver, AccessRecorder: recorder, DocsMode: httpkit.DocsProtected, Logger: logger,
 	})
 	if err != nil {

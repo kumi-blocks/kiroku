@@ -29,9 +29,9 @@ func TestCheckConfig(t *testing.T) {
 	bad := buildValidConfig()
 	bad.Schema = "Bad-Schema"
 	bad.RelayInterval = 0
-	bad.Objects = objectstore.Config{Endpoint: "minio:9000"}
+	bad.Storage = objectstore.Config{ArchiveBucket: "Kiroku_Archive", ExportsBucket: "Kiroku_Archive"}
 	err := CheckConfig(bad)
-	for _, want := range []string{"DATABASE_SCHEMA", "KIROKU_RELAY_INTERVAL", "KIROKU_OBJECT_BUCKET"} {
+	for _, want := range []string{"DATABASE_SCHEMA", "KIROKU_RELAY_INTERVAL", "KIROKU_ARCHIVE_BUCKET:", "KIROKU_EXPORTS_BUCKET:", "must be two buckets"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want it to name %s", err, want)
 		}

@@ -30,9 +30,9 @@ const (
 	partitionsLoopName = "entry-partitions"
 )
 
-// NewAuditRoutes wires the API's use cases. objects and signer may be nil: exports answer KIROKU-0004 and the key set
+// NewAuditRoutes wires the API's use cases. exports and signer may be nil: exports answer KIROKU-0004 and the key set
 // is empty.
-func NewAuditRoutes(db *pgstore.DB, objects domain.ObjectStore, signer domain.CheckpointSigner, clk clock.Clock, logger *slog.Logger) *httpapi.AuditRoutes {
+func NewAuditRoutes(db *pgstore.DB, exports domain.ExportStore, signer domain.CheckpointSigner, clk clock.Clock, logger *slog.Logger) *httpapi.AuditRoutes {
 	store := auditpg.NewStore(db)
 	getExport := query.NewGetExport(store, clk)
 	return httpapi.NewAuditRoutes(httpapi.UseCases{
@@ -44,9 +44,9 @@ func NewAuditRoutes(db *pgstore.DB, objects domain.ObjectStore, signer domain.Ch
 		}),
 		ListCheckpoints: query.NewListCheckpoints(store),
 		ListKeys:        query.NewListSigningKeys(signer),
-		CreateExport:    command.NewCreateExport(store, store, objects != nil, clk),
+		CreateExport:    command.NewCreateExport(store, store, exports != nil, clk),
 		GetExport:       getExport,
-		OpenExport:      query.NewOpenExportContent(getExport, objects),
+		OpenExport:      query.NewOpenExportContent(getExport, exports),
 		GetSettings:     query.NewGetSettings(store),
 		UpdateSettings: command.NewUpdateSettings(command.UpdateSettingsDeps{
 			UnitOfWork: store, Settings: store, Entries: store, Record: newRecordEntry(store, clk), Clock: clk,
@@ -146,8 +146,8 @@ func newRelayLoop(db *pgstore.DB, producer relay.Producer, cfg Config, logger *s
 	}}
 }
 
-// buildJobLoops are the loops of the jobs role; the ones that need object storage or the key port do not start
-// without them.
+// buildJobLoops are the loops of the jobs role; the ones that need a bucket or the key port do not start without
+// them.
 func buildJobLoops(cfg Config, deps dependencies, workers Workers, logger *slog.Logger) []TenantLoop {
 	var loops []TenantLoop
 	if !workers.goesThroughTenants() {
@@ -164,19 +164,21 @@ func buildJobLoops(cfg Config, deps dependencies, workers Workers, logger *slog.
 		})
 		loops = append(loops, runEveryTenant("checkpoint", cfg.CheckpointInterval, sign.Execute))
 	}
-	if (workers.Archive || workers.Export) && deps.objects == nil {
-		logger.Warn("archive and export workers off: no object storage configured")
-		return loops
+	if workers.Archive && deps.archive == nil {
+		logger.Warn("archive worker off: no archive bucket configured")
 	}
-	if workers.Archive {
+	if workers.Archive && deps.archive != nil {
 		archive := command.NewArchiveMonths(command.ArchiveMonthsDeps{
-			UnitOfWork: store, Archives: store, Checkpoints: store, Settings: store, Objects: deps.objects, Clock: clk, Logger: logger,
+			UnitOfWork: store, Archives: store, Checkpoints: store, Settings: store, Archive: deps.archive, Clock: clk, Logger: logger,
 		})
 		loops = append(loops, runEveryTenant("archive", cfg.ArchiveInterval, archive.Execute))
 	}
-	if workers.Export {
+	if workers.Export && deps.exports == nil {
+		logger.Warn("export worker off: no exports bucket configured")
+	}
+	if workers.Export && deps.exports != nil {
 		export := command.NewRunExports(command.RunExportsDeps{
-			UnitOfWork: store, Exports: store, Entries: store, Objects: deps.objects, Clock: clk, Logger: logger,
+			UnitOfWork: store, Exports: store, Entries: store, Files: deps.exports, Clock: clk, Logger: logger,
 		})
 		loops = append(loops, runEveryTenant("export", cfg.ExportInterval, export.Execute))
 	}

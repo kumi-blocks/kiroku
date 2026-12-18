@@ -7,8 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/clock"
@@ -31,12 +33,12 @@ type ArchiveMonthsDeps struct {
 	Archives    domain.ArchiveRepository
 	Checkpoints domain.CheckpointRepository
 	Settings    domain.SettingsRepository
-	Objects     domain.ObjectStore
+	Archive     domain.ArchiveStore
 	Clock       clock.Clock
 	Logger      *slog.Logger
 }
 
-// ArchiveMonths writes each closed month of the tenant's change chain to object storage under object lock, oldest
+// ArchiveMonths writes each closed month of the tenant's change chain to the archive bucket under object lock, oldest
 // first, and records it only after both objects are stored (ADR 23 section 10). A month whose links do not hold is
 // not archived: the purge would otherwise erase the evidence.
 type ArchiveMonths struct {
@@ -174,10 +176,14 @@ func (uc *ArchiveMonths) storeMonth(ctx context.Context, p packedMonth, month, r
 	if err != nil {
 		return domain.Archive{}, err
 	}
-	if err = uc.deps.Objects.PutLocked(ctx, objectKey, p.body, contentTypeGzip, retainUntil); err != nil {
+	if err = uc.deps.Archive.PutLocked(ctx, objectKey, p.body, contentTypeGzip, retainUntil); err != nil {
 		return domain.Archive{}, err
 	}
-	if err = uc.deps.Objects.PutLocked(ctx, manifestKey, rawManifest, contentTypeJSON, retainUntil); err != nil {
+	err = uc.deps.Archive.PutLocked(ctx, manifestKey, rawManifest, contentTypeJSON, retainUntil)
+	if errors.Is(err, domain.ErrArchiveObjectDiffers) {
+		err = uc.checkStoredManifest(ctx, manifestKey, manifest)
+	}
+	if err != nil {
 		return domain.Archive{}, err
 	}
 	return domain.Archive{
@@ -185,4 +191,23 @@ func (uc *ArchiveMonths) storeMonth(ctx context.Context, p packedMonth, month, r
 		FirstHash: p.first.RecordHash, LastHash: p.last.RecordHash, Count: p.count,
 		ObjectKey: objectKey, ManifestKey: manifestKey, SHA256: manifest.SHA256,
 	}, nil
+}
+
+// checkStoredManifest accepts the manifest a failed run already locked when it describes the same month: only its
+// retain_until, computed at that run, differs.
+func (uc *ArchiveMonths) checkStoredManifest(ctx context.Context, key string, want domain.Manifest) error {
+	body, _, err := uc.deps.Archive.Open(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = body.Close() }()
+	var stored domain.Manifest
+	if err = json.NewDecoder(body).Decode(&stored); err != nil {
+		return fmt.Errorf("read the stored manifest %s: %w", key, err)
+	}
+	stored.RetainUntil = want.RetainUntil
+	if !reflect.DeepEqual(stored, want) {
+		return fmt.Errorf("month %s not archived: the stored manifest %s describes other entries: %w", want.Month, key, domain.ErrArchiveObjectDiffers)
+	}
+	return nil
 }

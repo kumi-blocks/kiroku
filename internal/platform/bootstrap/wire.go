@@ -19,6 +19,8 @@ import (
 	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
 	tenantregistry "github.com/kumi-blocks/libs/kumi-tenancy/go/registry"
 
+	"github.com/kumi-blocks/libs/kumi-storage/go/storage"
+
 	"github.com/kumi-blocks/kiroku/internal/audit/adapters/keyport"
 	"github.com/kumi-blocks/kiroku/internal/audit/adapters/objectstore"
 	"github.com/kumi-blocks/kiroku/internal/audit/domain"
@@ -68,14 +70,15 @@ func Run(ctx context.Context, version string) error {
 	return a.Run(ctx)
 }
 
-// dependencies are what the API and the workers share: the pools, the object store and the checkpoint signer. The
-// last two are nil in an installation without them (ADR 23 section 14).
+// dependencies are what the API and the workers share: the pools, the archive and exports buckets and the
+// checkpoint signer. The last three are nil in an installation without them (ADR 23 section 14).
 type dependencies struct {
 	api         *postgres.DB
 	jobs        *postgres.DB
 	maintenance *postgres.DB
 	partitions  *pgxpool.Pool
-	objects     domain.ObjectStore
+	archive     domain.ArchiveStore
+	exports     domain.ExportStore
 	signer      domain.CheckpointSigner
 	pools       []*pgxpool.Pool
 }
@@ -84,7 +87,7 @@ func openDependencies(ctx context.Context, a *app.App, cfg Config, workers Worke
 	var deps dependencies
 	err := deps.openDatabases(ctx, a, cfg, a.RunMode().RunsAPI() || workers.Ingest || workers.Access, workers.goesThroughTenants(), workers.Retention)
 	if err == nil {
-		err = deps.openObjects(ctx, a, cfg, a.RunMode().RunsAPI() || workers.Archive || workers.Export || workers.Retention)
+		err = deps.openStorage(ctx, a, cfg.Storage, a.RunMode().RunsAPI() || workers.Archive || workers.Export || workers.Retention)
 	}
 	if err == nil {
 		err = deps.openSigner(ctx, a.Logger(), cfg, a.RunMode().RunsAPI() || workers.Checkpoint)
@@ -135,23 +138,65 @@ func (d *dependencies) openDatabases(ctx context.Context, a *app.App, cfg Config
 	return nil
 }
 
-func (d *dependencies) openObjects(ctx context.Context, a *app.App, cfg Config, needed bool) error {
+// openStorage opens the buckets that are named. The archive bucket must have object lock and encryption at rest
+// before anything starts, and both checks join the readiness (ADR 33 decision 3).
+func (d *dependencies) openStorage(ctx context.Context, a *app.App, cfg objectstore.Config, needed bool) error {
 	if !needed {
 		return nil
 	}
-	if !cfg.Objects.IsConfigured() {
-		a.Logger().Warn("no object storage configured: archive, purge of changes and exports are off", "variable", "KIROKU_OBJECT_ENDPOINT")
+	if !cfg.IsConfigured() {
+		a.Logger().Warn("no object storage configured: archive, purge of changes and exports are off", "variable", "KIROKU_ARCHIVE_BUCKET")
 		return nil
 	}
-	store, err := objectstore.New(cfg.Objects)
+	client, err := objectstore.OpenClient(ctx, os.LookupEnv)
 	if err != nil {
 		return err
 	}
-	if err = store.CheckObjectLock(ctx); err != nil {
-		return err
+	if cfg.ArchiveBucket != "" {
+		archive, err := openArchiveStore(ctx, client, cfg.ArchiveBucket)
+		if err != nil {
+			return err
+		}
+		a.AddReadinessCheck("archive-bucket", archive.CheckLock)
+		d.archive = archive
+	} else {
+		a.Logger().Warn("no archive bucket: archive and purge of changes are off", "variable", "KIROKU_ARCHIVE_BUCKET")
 	}
-	d.objects = store
+	if cfg.ExportsBucket != "" {
+		exports, err := openExportStore(ctx, client, cfg.ExportsBucket)
+		if err != nil {
+			return err
+		}
+		a.AddReadinessCheck("exports-bucket", exports.CheckBucket)
+		d.exports = exports
+	} else {
+		a.Logger().Warn("no exports bucket: exports are off", "variable", "KIROKU_EXPORTS_BUCKET")
+	}
 	return nil
+}
+
+func openArchiveStore(ctx context.Context, client *storage.Client, name string) (*objectstore.ArchiveStore, error) {
+	b, err := client.OpenBucket(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	archive, err := objectstore.NewArchiveStore(b)
+	if err != nil {
+		return nil, err
+	}
+	return archive, archive.CheckLock(ctx)
+}
+
+func openExportStore(ctx context.Context, client *storage.Client, name string) (*objectstore.ExportStore, error) {
+	b, err := client.OpenBucket(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	exports, err := objectstore.NewExportStore(b)
+	if err != nil {
+		return nil, err
+	}
+	return exports, exports.CheckBucket(ctx)
 }
 
 func (d *dependencies) openSigner(ctx context.Context, logger *slog.Logger, cfg Config, needed bool) error {
@@ -243,7 +288,7 @@ func addAPI(a *app.App, cfg Config, tenants *tenantregistry.Registry, deps depen
 		return func() {}, err
 	}
 	router, err := NewAPIRouter(APIRouterConfig{
-		Routes:   NewAuditRoutes(deps.api, deps.objects, deps.signer, clock.System(), a.Logger()),
+		Routes:   NewAuditRoutes(deps.api, deps.exports, deps.signer, clock.System(), a.Logger()),
 		Verifier: verifier, Resolver: gate, RateLimit: rateLimit, AccessRecorder: recorder, DocsMode: docsMode, Logger: a.Logger(),
 	})
 	if err != nil {

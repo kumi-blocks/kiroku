@@ -14,25 +14,20 @@ import (
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 	"github.com/kumi-blocks/libs/kumi-testkit/go"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/kafkatest"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/miniotest"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/pgtest"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/tenanttest"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/wait"
 
-	"github.com/kumi-blocks/kiroku/internal/audit/adapters/objectstore"
 	"github.com/kumi-blocks/kiroku/internal/audit/eventsapi"
 	"github.com/kumi-blocks/kiroku/internal/platform/migrate"
 	"github.com/kumi-blocks/kiroku/migrations"
 )
 
 const (
-	// minioImage is the last MinIO server build still published without a registry login.
-	minioImage      = "bitnamilegacy/minio:2025.7.23"
-	minioUser       = "kiroku-test"
-	minioPassword   = "kiroku-test-secret"
 	archiveBucket   = "kiroku-archive"
+	exportsBucket   = "kiroku-exports"
 	topicPartitions = 3
 	baseSchema      = "kiroku"
 	jobsUser        = "kiroku_jobs"
@@ -45,7 +40,7 @@ var (
 	appURL         string
 	jobsURL        string
 	adminURL       string
-	objectsCfg     objectstore.Config
+	minioServer    *miniotest.Server
 	tenants        *tenanttest.Fixture
 	factTopics     = []string{"kura.holder.v1", "kura.transaction.v1", "kagi.audit.v1", "kanri.audit.v1"}
 )
@@ -67,7 +62,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 	minioStarted := make(chan error, 1)
 	go func() {
 		var err error
-		objectsCfg, err = startMinio(ctx, teardown)
+		minioServer, err = startMinio(ctx, teardown)
 		minioStarted <- err
 	}()
 	var err error
@@ -130,38 +125,26 @@ func newTenant() tenancy.Tenant {
 	return tenants.AddTenant(tenanttest.NewTenant())
 }
 
-// startMinio runs MinIO and creates the archive bucket with object lock, which only a new bucket can get.
-func startMinio(ctx context.Context, teardown *testkit.Teardown) (objectstore.Config, error) {
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        minioImage,
-			ExposedPorts: []string{"9000/tcp"},
-			Env:          map[string]string{"MINIO_ROOT_USER": minioUser, "MINIO_ROOT_PASSWORD": minioPassword},
-			WaitingFor:   wait.ForHTTP("/minio/health/live").WithPort("9000/tcp"),
-		},
-		Started: true,
-	})
-	if container != nil {
-		teardown.Add(func() { _ = testcontainers.TerminateContainer(container) })
+// startMinio runs MinIO with the archive bucket under object lock, which only a new bucket can get, and the exports
+// bucket without it (ADR 33 decision 2).
+func startMinio(ctx context.Context, teardown *testkit.Teardown) (*miniotest.Server, error) {
+	server, err := miniotest.Start(ctx)
+	if server != nil {
+		teardown.Add(server.Terminate)
 	}
 	if err != nil {
-		return objectstore.Config{}, fmt.Errorf("start minio: %w", err)
+		return nil, err
 	}
-	endpoint, err := container.PortEndpoint(ctx, "9000/tcp", "")
-	if err != nil {
-		return objectstore.Config{}, err
+	if err = server.CreateBucket(ctx, archiveBucket, true); err != nil {
+		return nil, err
 	}
-	cfg := objectstore.Config{Endpoint: endpoint, Bucket: archiveBucket, AccessKey: minioUser, SecretKey: minioPassword}
-	client, err := newMinioClient(cfg)
-	if err != nil {
-		return objectstore.Config{}, err
+	if err = server.CreateBucket(ctx, exportsBucket, false); err != nil {
+		return nil, fmt.Errorf("create bucket: %w", err)
 	}
-	if err = client.MakeBucket(ctx, archiveBucket, minio.MakeBucketOptions{ObjectLocking: true}); err != nil {
-		return objectstore.Config{}, fmt.Errorf("create bucket: %w", err)
-	}
-	return cfg, nil
+	return server, nil
 }
 
-func newMinioClient(cfg objectstore.Config) (*minio.Client, error) {
-	return minio.New(cfg.Endpoint, &minio.Options{Creds: credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""), Secure: cfg.Secure})
+// newMinioClient talks to MinIO without the storage port, to try what the port never offers.
+func newMinioClient() (*minio.Client, error) {
+	return minio.New(minioServer.Endpoint, &minio.Options{Creds: credentials.NewStaticV4(miniotest.AccessKey, miniotest.SecretKey, "")})
 }

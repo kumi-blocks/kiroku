@@ -40,11 +40,12 @@ type ExportContent struct {
 
 type OpenExportContent struct {
 	get     *GetExport
-	objects domain.ObjectStore
+	exports domain.ExportStore
 }
 
-func NewOpenExportContent(get *GetExport, objects domain.ObjectStore) *OpenExportContent {
-	return &OpenExportContent{get: get, objects: objects}
+// NewOpenExportContent takes a nil exports store in an installation without KIROKU_EXPORTS_BUCKET.
+func NewOpenExportContent(get *GetExport, exports domain.ExportStore) *OpenExportContent {
+	return &OpenExportContent{get: get, exports: exports}
 }
 
 func (uc *OpenExportContent) Execute(ctx context.Context, id ids.UUID) (ExportContent, error) {
@@ -57,10 +58,10 @@ func (uc *OpenExportContent) Execute(ctx context.Context, id ids.UUID) (ExportCo
 		return ExportContent{}, errs.New(domain.ErrExportExpired, "the export expired 7 days after it was requested")
 	case e.Status != domain.ExportReady:
 		return ExportContent{}, errs.Newf(domain.ErrExportNotReady, "the export is %s", e.Status)
-	case uc.objects == nil:
-		return ExportContent{}, errs.New(domain.ErrExportsUnavailable, "this installation has no object storage for exports")
+	case uc.exports == nil:
+		return ExportContent{}, errs.New(domain.ErrExportsUnavailable, "this installation has no exports bucket")
 	}
-	body, size, err := uc.objects.Open(ctx, e.ObjectKey)
+	body, size, err := uc.exports.Open(ctx, e.ObjectKey)
 	if err != nil {
 		return ExportContent{}, err
 	}

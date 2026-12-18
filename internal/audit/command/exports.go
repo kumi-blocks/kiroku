@@ -3,7 +3,9 @@ package command
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -46,14 +48,14 @@ type CreateExport struct {
 	clock   clock.Clock
 }
 
-// NewCreateExport refuses every export when there is no object storage to write them to (BYOC without one).
+// NewCreateExport refuses every export when there is no exports bucket (KIROKU_EXPORTS_BUCKET) to write them to.
 func NewCreateExport(uow domain.UnitOfWork, exports domain.ExportRepository, enabled bool, clk clock.Clock) *CreateExport {
 	return &CreateExport{uow: uow, exports: exports, enabled: enabled, clock: clk}
 }
 
 func (uc *CreateExport) Execute(ctx context.Context, in CreateExportInput) (domain.Export, error) {
 	if !uc.enabled {
-		return domain.Export{}, errs.New(domain.ErrExportsUnavailable, "this installation has no object storage for exports")
+		return domain.Export{}, errs.New(domain.ErrExportsUnavailable, "this installation has no exports bucket")
 	}
 	tenant, err := tenancy.Require(ctx)
 	if err != nil {
@@ -72,12 +74,13 @@ type RunExportsDeps struct {
 	UnitOfWork domain.UnitOfWork
 	Exports    domain.ExportRepository
 	Entries    domain.EntryReader
-	Objects    domain.ObjectStore
+	Files      domain.ExportStore
 	Clock      clock.Clock
 	Logger     *slog.Logger
 }
 
-// RunExports writes the pending exports of the tenant to exports/<tenant>/<id> and removes the expired ones.
+// RunExports writes the pending exports of the tenant to <tenant>/<id> in the exports bucket and removes the expired
+// ones.
 type RunExports struct {
 	deps RunExportsDeps
 }
@@ -108,7 +111,8 @@ func (uc *RunExports) writeExport(ctx context.Context, e domain.Export) error {
 		_ = file.Close()
 		_ = os.Remove(file.Name())
 	}()
-	count, err := uc.writeEntries(ctx, e, file)
+	digest := sha256.New()
+	count, err := uc.writeEntries(ctx, e, io.MultiWriter(file, digest))
 	if err != nil {
 		e.Status, e.Error = domain.ExportFailed, err.Error()
 		uc.deps.Logger.WarnContext(ctx, "export failed", "export_id", e.ID.String(), "error", err)
@@ -126,7 +130,7 @@ func (uc *RunExports) writeExport(ctx context.Context, e domain.Export) error {
 	if e.Format == domain.ExportCSV {
 		contentType = contentTypeCSV
 	}
-	if err = uc.deps.Objects.Put(ctx, key, file, size, contentType); err != nil {
+	if err = uc.deps.Files.Put(ctx, key, file, size, contentType, hex.EncodeToString(digest.Sum(nil))); err != nil {
 		return err
 	}
 	completed := domain.TruncateTime(uc.deps.Clock.Now())
@@ -211,7 +215,7 @@ func (uc *RunExports) expireExports(ctx context.Context) error {
 	}
 	for _, e := range expired {
 		if e.ObjectKey != "" {
-			if err := uc.deps.Objects.Remove(ctx, e.ObjectKey); err != nil {
+			if err := uc.deps.Files.Remove(ctx, e.ObjectKey); err != nil {
 				uc.deps.Logger.WarnContext(ctx, "expired export not removed", "export_id", e.ID.String(), "error", err)
 			}
 		}

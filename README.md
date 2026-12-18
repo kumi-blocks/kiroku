@@ -1,6 +1,6 @@
 # platform-kiroku
 
-Binário do Kiroku, a trilha de auditoria do cliente: por tenant, só de inserção e encadeada por hash. Ele lê os fatos dos produtos (Kura, Kagi, Kanri, Nagare) e os registros de acesso que o Collector põe em `kumi.access.v1`, grava cada um como entrada de uma das duas cadeias do tenant (`change` e `access`), assina o topo de cada cadeia uma vez por dia, arquiva os meses fechados em object storage com object lock e serve a leitura, a verificação e as exportações. As decisões estão no ADR 23.
+Binário do Kiroku, a trilha de auditoria do cliente: por tenant, só de inserção e encadeada por hash. Ele lê os fatos dos produtos (Kura, Kagi, Kanri, Nagare) e os registros de acesso que o Collector põe em `kumi.access.v1`, grava cada um como entrada de uma das duas cadeias do tenant (`change` e `access`), assina o topo de cada cadeia uma vez por dia, arquiva os meses fechados em object storage com object lock (pela `kumi-storage`, ADR 33) e serve a leitura, a verificação e as exportações. As decisões estão no ADR 23.
 
 | Deployment | `RUN_MODE` | O que roda |
 |---|---|---|
@@ -48,9 +48,25 @@ As leituras da trilha também são auditadas: o router usa `auth.WithAccessAudit
 | `DATABASE_APP_ROLE`, `DATABASE_JOBS_ROLE` | | para o `migrate`: recebem os `GRANT`; superuser, `BYPASSRLS` ou herdeiro do dono é recusado |
 | `KIROKU_JOBS_DATABASE_URL` | | relay, checkpoint, archive e export; diferente do `DATABASE_URL` |
 | `KIROKU_MAINTENANCE_DATABASE_URL` | | retention: o dono das tabelas, que purga e cria e apaga partições |
-| `KIROKU_OBJECT_ENDPOINT`, `KIROKU_OBJECT_BUCKET`, `KIROKU_OBJECT_ACCESS_KEY`, `KIROKU_OBJECT_SECRET_KEY`, `KIROKU_OBJECT_SECURE`, `KIROKU_OBJECT_REGION` | | S3 compatível com object lock (minio-go). Sem eles, archive, purga de mudanças e exportações ficam desligados |
+| `KIROKU_ARCHIVE_BUCKET` | | bucket dos meses arquivados, com object lock e cifra em repouso (o processo recusa um sem eles). Sem ele, archive e purga de mudanças ficam desligados |
+| `KIROKU_EXPORTS_BUCKET` | | bucket das exportações, sem lock e com cifra em repouso; outro que o do archive. Sem ele, `POST /exports` responde `409` `KIROKU-0004` |
+| `STORAGE_PROVIDER`, `STORAGE_*` | | provedor dos dois buckets pela `kumi-storage` (ADR 33): `s3` (AWS S3, MinIO), `azure` ou `gcs`, e as variáveis do provedor no README da lib |
 | `KEYS_PROVIDER`, `KEYS_*` | | porta de chaves (`local` ou `vault`) do anel `kiroku-checkpoint`. Sem ela, os checkpoints não são assinados |
 | `AUDIT_ACCESS_READS` | `off` | política de leitura do próprio Kiroku: `kiroku` lê `kiroku.settings.v1` |
 | `TENANCY_FEED` | | `kafka` ou `file` (BYOC com um tenant) |
 
 O pipeline de referência do Collector para `kumi.access.v1` está em `deploy/otel-collector/access-pipeline.yaml`.
+
+### Buckets
+
+As chaves ficam sob `<tenant>/` nos dois buckets: `<tenant>/change/<yyyy-mm>.ndjson.gz` e o `.manifest.json` do mês no do archive, `<tenant>/<export_id>` no das exportações. Cada objeto leva os metadados `kumi-tenant`, `kumi-class` (`kiroku-archive` ou `kiroku-exports`) e `kumi-sha256`. O archive nunca sobrescreve: um mês gravado antes de uma falha é aceito de novo se o hash bate, e recusado se não bate. A exportação expira em 7 dias pelo job; uma regra de ciclo de vida de 8 dias no bucket é a rede de segurança.
+
+Num MinIO local:
+
+```sh
+mc mb --with-lock local/kiroku-archive
+mc mb local/kiroku-exports
+mc ilm rule add --expire-days 8 local/kiroku-exports
+```
+
+e `STORAGE_PROVIDER=s3`, `STORAGE_S3_ENDPOINT=http://<host>:9000`, `STORAGE_S3_PATH_STYLE=true`, `STORAGE_S3_REGION=us-east-1`, `STORAGE_S3_ACCESS_KEY`, `STORAGE_S3_SECRET_KEY`. Um MinIO sem KMS não cifra em repouso: `STORAGE_REQUIRE_ENCRYPTION=false` só nele, ou uma chave estática em `MINIO_KMS_SECRET_KEY` e `mc encrypt set sse-s3` em cada bucket, como faz o `miniotest` dos testes de integração.
