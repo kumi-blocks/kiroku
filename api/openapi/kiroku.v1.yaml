@@ -2896,3 +2896,30 @@ x-kumi-errors:
     name: unavailable
     status: 503
     title: Service unavailable
+x-kumi-scopes:
+  module: kiroku
+  scopes:
+    - name: kiroku:audit:read
+      description: Read the entries of the trail, the exports and the audit settings
+      label:
+        en: Trail
+        pt: Trilha
+    - name: kiroku:audit:verify
+      description: Verify entries and chains and read the signed checkpoints and their keys
+      label:
+        en: Verification
+        pt: Verificação
+    - name: kiroku:exports:write
+      description: Export the entries a filter selects
+      label:
+        en: Exports
+        pt: Exportações
+      marks:
+        - step_up
+    - name: kiroku:settings:write
+      description: Change the audit settings of the tenant
+      label:
+        en: Audit settings
+        pt: Configurações da trilha
+      marks:
+        - step_up

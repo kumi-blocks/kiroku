@@ -100,6 +100,70 @@ func readOperations(t *testing.T) map[string]specOperation {
 	return out
 }
 
+func readScopeBlock(t *testing.T) scopeBlock {
+	t.Helper()
+	var doc struct {
+		Scopes struct {
+			Module string `yaml:"module"`
+			Scopes []struct {
+				Name        string            `yaml:"name"`
+				Description string            `yaml:"description"`
+				Label       map[string]string `yaml:"label"`
+				Marks       []string          `yaml:"marks"`
+			} `yaml:"scopes"`
+		} `yaml:"x-kumi-scopes"`
+	}
+	if err := yaml.Unmarshal(exportTestSpec(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	block := scopeBlock{Module: doc.Scopes.Module}
+	for _, s := range doc.Scopes.Scopes {
+		block.Scopes = append(block.Scopes, scopeDeclaration{Name: s.Name, Description: s.Description,
+			Label: pageLabel{EN: s.Label["en"], PT: s.Label["pt"]}, Marks: s.Marks})
+	}
+	return block
+}
+
+// TestScopeBlockDeclaresExactlyTheScopesTheRoutesRequire keeps the x-kumi-scopes block, the source of the catalog of
+// Kagi, equal to what the routes enforce (ADR 32, 2.2).
+func TestScopeBlockDeclaresExactlyTheScopesTheRoutesRequire(t *testing.T) {
+	policy, err := auth.NewRoutePolicyFromOpenAPI(exportTestSpec(t), SecurityScheme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	permissions := policy.ListPermissions()
+	required := make([]string, 0, len(permissions))
+	for _, permission := range permissions {
+		required = append(required, string(permission))
+	}
+	slices.Sort(required)
+	block := readScopeBlock(t)
+	declared := make([]string, 0, len(block.Scopes))
+	for _, scope := range block.Scopes {
+		declared = append(declared, scope.Name)
+	}
+	slices.Sort(declared)
+	if block.Module != "kiroku" || !slices.Equal(declared, slices.Compact(required)) {
+		t.Errorf("x-kumi-scopes of %q declares %v, the routes require %v", block.Module, declared, required)
+	}
+}
+
+func TestOnlyExportsAndSettingsAskForStepUp(t *testing.T) {
+	stepUp := []string{scopeExportsWrite, scopeSettingsWrite}
+	for _, scope := range readScopeBlock(t).Scopes {
+		if scope.Description == "" || scope.Label.EN == "" || scope.Label.PT == "" {
+			t.Errorf("%s needs a description and the en and pt labels", scope.Name)
+		}
+		want := []string(nil)
+		if slices.Contains(stepUp, scope.Name) {
+			want = []string{markStepUp}
+		}
+		if !slices.Equal(scope.Marks, want) {
+			t.Errorf("%s: marks %v, want %v", scope.Name, scope.Marks, want)
+		}
+	}
+}
+
 func TestContractSurfacesFollowTheMethod(t *testing.T) {
 	for key, op := range readOperations(t) {
 		want := surfaceWrite

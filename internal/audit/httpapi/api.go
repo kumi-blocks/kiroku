@@ -100,6 +100,7 @@ func NewConfig() huma.Config {
 		{Name: "exports", Description: "Files of the entries a filter selects."},
 		{Name: "settings", Description: "The tenant's read policy, stream and retention."},
 	}
+	config.Extensions = map[string]any{scopesKey: declaredScopes}
 	config.DocsPath = ""
 	config.OpenAPIPath = ""
 	config.SchemasPath = ""

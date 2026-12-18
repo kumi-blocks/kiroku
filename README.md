@@ -25,6 +25,8 @@ O contrato sai do código: as operações são registradas com huma em `internal
 | `GET /kiroku/v1/settings` | `kiroku:audit:read` |
 | `PUT /kiroku/v1/settings` | `kiroku:settings:write` |
 
+O bloco `x-kumi-scopes` na raiz do contrato (ADR 32) declara cada escopo com descrição, rótulo da página do console (`en` e `pt`) e marcas: `kiroku:exports:write` e `kiroku:settings:write` são `step_up` e entram no `tenant-admin` (a exceção da ADR 25 saiu, ADR 32 seção 2.4). Ele é a fonte do catálogo do Kagi e sai de `internal/audit/httpapi/scopes.go`; `TestScopeBlockDeclaresExactlyTheScopesTheRoutesRequire` reprova escopo usado sem declaração e escopo declarado sem rota.
+
 As leituras da trilha também são auditadas: o router usa `auth.WithAccessAudit` com o gravador do `accessaudit` (produto `kiroku`).
 
 ## Integridade
