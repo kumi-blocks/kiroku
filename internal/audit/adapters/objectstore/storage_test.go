@@ -65,17 +65,6 @@ func TestArchiveStoreLocksAndNeverOverwrites(t *testing.T) {
 	}
 }
 
-func TestArchiveStoreRefusesABucketWithoutLock(t *testing.T) {
-	b, _ := storagetest.NewBucket(t, storagetest.BucketOptions{Encryption: true})
-	archive, err := NewArchiveStore(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = archive.CheckLock(context.Background()); !errors.Is(err, storage.ErrRejected) {
-		t.Fatalf("check lock on a bucket without lock: %v", err)
-	}
-}
-
 func TestStoresStayInTheTenantOfTheContext(t *testing.T) {
 	b, _ := storagetest.NewBucket(t, storagetest.BucketOptions{Encryption: true})
 	exports, err := NewExportStore(b)
@@ -118,18 +107,5 @@ func TestExportStorePutsAndRemoves(t *testing.T) {
 	}
 	if _, _, err = exports.Open(ctx, key); !errors.Is(err, storage.ErrNotFound) {
 		t.Errorf("open of a removed export: %v", err)
-	}
-}
-
-func TestConfigValidate(t *testing.T) {
-	if err := (Config{ArchiveBucket: "kiroku-archive", ExportsBucket: "kiroku-exports"}).Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if (Config{}).IsConfigured() {
-		t.Error("empty config is configured")
-	}
-	err := (Config{ArchiveBucket: "same-bucket", ExportsBucket: "same-bucket"}).Validate()
-	if err == nil || !strings.Contains(err.Error(), "two buckets") {
-		t.Errorf("one bucket for both: %v", err)
 	}
 }

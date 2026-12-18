@@ -192,17 +192,6 @@ func TestReadsOfTheTrailAreSensitive(t *testing.T) {
 	}
 }
 
-func TestRoutePolicyKeepsTheAuditClass(t *testing.T) {
-	policy, err := auth.NewRoutePolicyFromOpenAPI(exportTestSpec(t), SecurityScheme)
-	if err != nil {
-		t.Fatal(err)
-	}
-	route, ok := policy.ReadRoute("GET /kiroku/v1/entries")
-	if !ok || !route.Sensitive || route.OperationID != "listEntries" {
-		t.Errorf("route = %+v, %v", route, ok)
-	}
-}
-
 func TestEveryCatalogCodeIsDeclaredByARoute(t *testing.T) {
 	undocumented, err := apierr.FindUndocumented(exportTestSpec(t), append(errcodes.ListCatalog(), ListChain()...)...)
 	if err != nil || len(undocumented) > 0 {

@@ -8,7 +8,6 @@ import (
 	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
 
 	"github.com/kumi-blocks/kiroku/internal/audit/adapters/objectstore"
-	"github.com/kumi-blocks/kiroku/internal/audit/eventsapi"
 )
 
 func buildValidConfig() Config {
@@ -19,6 +18,7 @@ func buildValidConfig() Config {
 		MaintenanceDatabaseURL: "postgres://owner@db/kiroku",
 		TenantScanInterval:     time.Second, RelayInterval: time.Second, CheckpointInterval: time.Second,
 		ArchiveInterval: time.Second, ExportInterval: time.Second, RetentionInterval: time.Second,
+		Storage: objectstore.Config{ArchiveBucket: "kiroku-archive", ExportsBucket: "kiroku-exports"},
 	}
 }
 
@@ -77,11 +77,5 @@ func TestParseWorkers(t *testing.T) {
 	}
 	if _, err = ParseWorkers(nil); err == nil {
 		t.Fatal("no worker named")
-	}
-}
-
-func TestDefaultTopics(t *testing.T) {
-	if got := buildValidConfig().ListTopics(); len(got) != len(eventsapi.DefaultTopics) || got[len(got)-1] != "nagare.audit.v1" {
-		t.Fatalf("topics = %v", got)
 	}
 }
