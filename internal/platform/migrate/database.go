@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
 )
 
 const maintenanceDatabase = "postgres"
@@ -13,7 +14,7 @@ const maintenanceDatabase = "postgres"
 // EnsureDatabase creates the database named in databaseURL when it is missing, connecting to the
 // maintenance database with the same credentials. It backs the per-developer database of KUMI_ENV=local.
 func EnsureDatabase(ctx context.Context, databaseURL string) (bool, error) {
-	config, err := pgx.ParseConfig(databaseURL)
+	config, err := postgres.ParseConfig(databaseURL)
 	if err != nil {
 		return false, fmt.Errorf("parse database url: %w", err)
 	}
