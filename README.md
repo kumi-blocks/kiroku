@@ -2,14 +2,21 @@
 
 Binário do Kiroku, a trilha de auditoria do cliente: por tenant, só de inserção e encadeada por hash. Ele lê os fatos dos produtos (Kura, Kagi, Kanri, Nagare) e os registros de acesso que o Collector põe em `kumi.access.v1`, grava cada um como entrada de uma das duas cadeias do tenant (`change` e `access`), assina o topo de cada cadeia uma vez por dia, arquiva os meses fechados em object storage com object lock (pela `kumi-storage`, ADR 33) e serve a leitura, a verificação e as exportações. As decisões estão no ADR 23.
 
+## Objetivo
+
+- Dar a cada tenant uma trilha de auditoria que ninguém altera: só inserção, cadeia de hash e checkpoint diário assinado.
+- Juntar numa trilha só as mudanças (`change`) e as leituras (`access`) feitas em qualquer produto.
+- Guardar os meses fechados com object lock e servir leitura, verificação e exportação pela API.
+- Publicar em `kiroku.entry.v1` as entradas dos tipos que o tenant pôs em `stream_kinds`, para o SIEM dele assinar pelo Nagare.
+
+O Kiroku não decide o que é auditado: cada produto publica os seus fatos `<produto>.audit.recorded.v1` pelo próprio outbox. No BYOC ele roda sozinho, com `TENANCY_FEED=file` e sem Kanri nem Nagare (ADR 23, seção 14).
+
 | Deployment | `RUN_MODE` | O que roda |
 |---|---|---|
 | `platform-kiroku-api` | `api` | `/kiroku/v1/*` |
 | `platform-kiroku-worker` | `worker`, `KIROKU_WORKERS=ingest,access,relay,checkpoint,archive,export,retention` | consumo dos fatos e dos acessos, relay do outbox, checkpoints, arquivo, exportações e retenção |
 
 `RUN_MODE=all` roda API e workers no mesmo processo (dev e BYOC pequeno).
-
-`make build`, `make test`, `make test-integration`, `make lint`, `make migrate-lint`, `make run`.
 
 ## Contrato
 
@@ -35,6 +42,26 @@ As leituras da trilha também são auditadas: o router usa `auth.WithAccessAudit
 - A tabela `entries` é particionada por mês de `recorded_at`. Um trigger recusa `UPDATE`, `DELETE` e `TRUNCATE` até do dono; só `purge_entries`, rodada pelo dono, apaga, e só do tenant da transação.
 - O papel da aplicação e o dos jobs só têm `SELECT, INSERT` em `entries`, `checkpoints` e `archives`.
 - Mês arquivado: `<tenant>/change/<aaaa-mm>.ndjson.gz` e `.manifest.json` em retenção COMPLIANCE por `archive_years`. O `first_prev_hash` de um manifesto é o `last_hash` do anterior.
+
+## Rodar
+
+O perfil `local` (`config/local.env`) usa o Postgres e o Redpanda do ambiente de dev e precisa de `KUMI_DEV_HOST`. O banco e os grupos de consumo levam o sufixo `KUMI_DEV_USER`. O tenant vem de `config/tenants.json` (`TENANCY_FEED=file`). O processo sobe em `:8160`.
+
+```sh
+make run              # build, migrate up e o processo, com KUMI_ENV=local e KUMI_CONFIG_DIR=config
+```
+
+`make migrate` e `make migrate-status` rodam só as migrações. `make openapi` regrava `api/openapi/kiroku.v1.yaml`. Sem bucket e sem porta de chaves, o arquivo, as exportações e os checkpoints ficam desligados.
+
+## Testar
+
+| Alvo | O que faz | Precisa de |
+|---|---|---|
+| `make test` | testes de unidade | |
+| `make lint` | gofmt, `go vet`, golangci-lint, squawk nas migrações (`migrate-lint`) e o lint do contrato (`api-lint`, da `kumi-apitools` do repositório `tools`) | |
+| `make test-integration` | integração em `tests/integration`, com Postgres, Redpanda e MinIO em Testcontainers | Docker |
+
+O CI (`.github/workflows/ci.yml`) roda `make build lint test` em PR e em merge no `develop`. A integração roda pelo `integration.yml`, disparado à mão (`workflow_dispatch`).
 
 ## Configuração
 
@@ -70,3 +97,14 @@ mc ilm rule add --expire-days 8 local/kiroku-exports
 ```
 
 e `STORAGE_PROVIDER=s3`, `STORAGE_S3_ENDPOINT=http://<host>:9000`, `STORAGE_S3_PATH_STYLE=true`, `STORAGE_S3_REGION=us-east-1`, `STORAGE_S3_ACCESS_KEY`, `STORAGE_S3_SECRET_KEY`. Um MinIO sem KMS não cifra em repouso: `STORAGE_REQUIRE_ENCRYPTION=false` só nele, ou uma chave estática em `MINIO_KMS_SECRET_KEY` e `mc encrypt set sse-s3` em cada bucket, como faz o `miniotest` dos testes de integração.
+
+## ADRs
+
+- [23: Kiroku, a trilha de auditoria do cliente](https://github.com/kumi-blocks/architecture/blob/develop/adr/23-kiroku-trilha-de-auditoria-do-cliente.md)
+- [25: Correções achadas no Kiroku: revogação, ator de app, produto contratado e rota](https://github.com/kumi-blocks/architecture/blob/develop/adr/25-correcoes-do-kiroku-revogacao-ator-de-app-produto-contratado.md)
+- [27: Quem é a pessoa, no token e na trilha de auditoria](https://github.com/kumi-blocks/architecture/blob/develop/adr/27-quem-e-a-pessoa-no-token-e-na-trilha.md)
+- [33: `kumi-storage`, object storage unificado](https://github.com/kumi-blocks/architecture/blob/develop/adr/33-kumi-storage-object-storage-unificado.md)
+- [32: Escopos, profiles e áreas do console](https://github.com/kumi-blocks/architecture/blob/develop/adr/32-escopos-perfis-e-areas-do-console.md)
+- [07: Isolamento dos dados por tenant](https://github.com/kumi-blocks/architecture/blob/develop/adr/07-dados-isolamento-por-tenant.md)
+- [08: Eventos e streaming](https://github.com/kumi-blocks/architecture/blob/develop/adr/08-eventos-e-streaming.md)
+- [21: Fim do Hashira: tenants pelo Kanri e RLS nos produtos](https://github.com/kumi-blocks/architecture/blob/develop/adr/21-fim-do-hashira-tenants-pelo-kanri-e-rls-nos-produtos.md)

@@ -1,0 +1,30 @@
+# Commands
+
+- Build and unit tests: `make build`, `make test`. One test: `go test ./internal/audit/domain -run TestName`.
+- Lint: `make lint` (gofmt, vet, golangci-lint with the `integration` tag, squawk on `migrations/kiroku`, and `api-lint` from `kumi-apitools`).
+- Integration (Docker, Testcontainers: Postgres, Redpanda and MinIO): `make test-integration`.
+- Contract: `make openapi` rewrites `api/openapi/kiroku.v1.yaml`. `TestCommittedSpecIsWhatTheCodeServes` fails when it is stale.
+- Run locally: `make run` (`KUMI_ENV=local`, `KUMI_CONFIG_DIR=config`, needs `KUMI_DEV_HOST`).
+
+# Conventions
+
+- The contract is code-first with huma in `internal/audit/httpapi`. Run `make openapi` after any route change and commit the YAML. Never edit it by hand.
+- Scopes are declared in `internal/audit/httpapi/scopes.go` (`x-kumi-scopes`, ADR 32). Every route needs exactly one declared scope.
+- Error codes are `KIROKU-*` in `internal/errcodes`, on top of the `kumi-core/errs` catalog.
+- The hash input format (`kiroku.v1`, canonical JSON in the RFC 8785 style, RFC 3339 UTC dates with nine digits) is a stored contract. Changing it breaks verification of every existing chain.
+- Migrations go through squawk. A `-- squawk-ignore` needs a `-- reason: ...` line right above it.
+
+# Gotchas
+
+- `entries` refuses `UPDATE`, `DELETE` and `TRUNCATE` by trigger, even for the owner. Only `purge_entries`, run by the owner, deletes. Tests and fixes must not try to rewrite rows.
+- Three database roles: the app (`DATABASE_URL`), the jobs (`KIROKU_JOBS_DATABASE_URL`) and the owner (`KIROKU_MAINTENANCE_DATABASE_URL`). `migrate` refuses an app or jobs role that is superuser, has `BYPASSRLS` or inherits the owner.
+- Tables live in the schema `<DATABASE_SCHEMA>_kiroku`, not in `DATABASE_SCHEMA` itself.
+- The archive bucket must have object lock and encryption at rest, or the process refuses it. A local MinIO without KMS needs `STORAGE_REQUIRE_ENCRYPTION=false`.
+- `make api-lint` includes `mk/api.mk` from `../tools/kumi-apitools`, or clones the tools repo into `~/.cache/kumi/tools` on first use.
+- `config/local.env` binds `:8160`, the same port as Mado's local profile, and both use `ADMIN_ADDR=:8161`.
+
+# Boundaries
+
+- Kiroku records what products publish. It does not decide what is audited. A missing fact is fixed in the product's outbox, not inferred here.
+- The tenant of an ingested fact comes from the event envelope, not from the registry gate. Facts written before a suspension still enter the trail.
+- The public events are `kiroku.entry.v1`, written by the outbox in the ingestion transaction, and `kiroku.checkpoint.signed.v1` on `kiroku.checkpoint.v1`.
