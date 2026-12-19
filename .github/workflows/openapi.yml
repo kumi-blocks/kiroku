@@ -1,0 +1,33 @@
+name: openapi
+
+# The contract is generated from the code (huma, ADR 10). Pull requests to develop check drift, lint and breaking changes
+# against the contract published in kumi-api-docs; the label api-breaking lets a breaking change through. A push to
+# develop that changes api/openapi/kiroku.v1.yaml opens or updates the docs pull request (ADR 38).
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    paths: ['api/openapi/**', 'internal/**', 'cmd/**', 'go.mod', '.github/workflows/openapi.yml']
+  push:
+    branches: [develop]
+    paths: ['api/openapi/kiroku.v1.yaml', '.github/workflows/openapi.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  openapi:
+    if: ${{ !github.event.pull_request.draft }}
+    uses: kumi-blocks/tools/.github/workflows/openapi-publish.yml@develop
+    with:
+      service: kiroku
+      title: Auditoria
+      route-prefix: /kiroku
+      language: go
+      export-command: go run ./cmd/platform-kiroku openapi
+      contract: api/openapi/kiroku.v1.yaml
+      allow-breaking: ${{ contains(github.event.pull_request.labels.*.name, 'api-breaking') }}
+    secrets:
+      KUMI_DOCS_APP_ID: ${{ secrets.KUMI_DOCS_APP_ID }}
+      KUMI_DOCS_APP_PRIVATE_KEY: ${{ secrets.KUMI_DOCS_APP_PRIVATE_KEY }}
