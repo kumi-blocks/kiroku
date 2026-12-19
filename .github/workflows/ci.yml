@@ -18,25 +18,11 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  GOWORK: "off"
-
 jobs:
   check:
     name: Build, lint and unit tests
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-      - uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.15.0
-          install-only: true
-      - run: make build lint test
+    uses: kumi-blocks/tools/.github/workflows/go-ci.yml@develop
+    with:
+      targets: build lint test
+      run-on-push: true
