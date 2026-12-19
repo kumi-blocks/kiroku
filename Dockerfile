@@ -1,20 +1,20 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.27.5-alpine AS build
+# The cd passes GO_VERSION from go.mod; GOTOOLCHAIN=local fails the build when the two differ instead of downloading.
+ARG GO_VERSION=1.27.5
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
 WORKDIR /src
-ENV GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-trimpath GOWORK=off GOPRIVATE=github.com/kumi-blocks/*
-RUN apk add --no-cache git
+ENV GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-trimpath GOWORK=off
 COPY go.mod go.sum ./
-RUN --mount=type=secret,id=github_token \
-    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/github_token)@github.com/.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/ \
-    go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-ARG VERSION=dev
-RUN --mount=type=cache,target=/root/.cache/go-build \
-    go build -ldflags "-s -w -X main.version=${VERSION}" -o /out/platform-kiroku ./cmd/platform-kiroku
+ARG TARGETOS TARGETARCH VERSION=dev GO_TAGS=""
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags "${GO_TAGS}" -ldflags "-s -w -X main.version=${VERSION}" -o /out/platform-kiroku ./cmd/platform-kiroku
 
 FROM gcr.io/distroless/static-debian12:nonroot AS service
 COPY --from=build /out/platform-kiroku /platform-kiroku
 COPY config /etc/kumi
 ENV KUMI_CONFIG_DIR=/etc/kumi
 EXPOSE 8080 8081
+USER 65532:65532
 ENTRYPOINT ["/platform-kiroku"]

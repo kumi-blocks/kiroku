@@ -1,0 +1,28 @@
+name: release
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened, closed]
+  push:
+    branches: [main]
+    tags: ['v*', '**/v*']
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' }}
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    uses: kumi-blocks/tools/.github/workflows/release-pipeline.yml@main
+    permissions:
+      contents: write
+      packages: write
+      issues: write
+      pull-requests: read
+    with:
+      images: '[{"name": "kiroku"}]'
+    secrets: inherit

@@ -17,16 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          path: kiroku
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: kumi-blocks/libs
-          ref: develop
-          path: libs
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: kiroku/go.mod
-          cache-dependency-path: kiroku/go.sum
-      - run: make -C kiroku test-integration
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: make test-integration
