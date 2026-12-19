@@ -1,12 +1,7 @@
 name: release
 
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, edited, synchronize, reopened, closed]
-  push:
-    branches: [main]
-    tags: ['v*', '**/v*']
+  workflow_dispatch:
 
 concurrency:
   group: release-${{ github.event.pull_request.number || github.ref }}
@@ -17,7 +12,7 @@ permissions:
 
 jobs:
   release:
-    uses: kumi-blocks/tools/.github/workflows/release-pipeline.yml@main
+    uses: kumi-blocks/tools/.github/workflows/release-pipeline.yml@develop
     permissions:
       contents: write
       packages: write

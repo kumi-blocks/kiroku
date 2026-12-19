@@ -1,0 +1,18 @@
+name: cd
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cd:
+    uses: kumi-blocks/tools/.github/workflows/cd.yml@develop
+    permissions:
+      contents: write
+      packages: write
