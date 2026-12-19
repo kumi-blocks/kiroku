@@ -7,23 +7,22 @@ toolchain go1.27.5
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/kumi-blocks/libs/kumi-auth/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-core/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-events/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-keys/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-openapi/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-ratelimit/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-runtime/go v0.2.0
-	github.com/kumi-blocks/libs/kumi-storage/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-storage/go/azblob v0.1.0
-	github.com/kumi-blocks/libs/kumi-storage/go/gcs v0.1.0
-	github.com/kumi-blocks/libs/kumi-storage/go/s3 v0.1.0
-	github.com/kumi-blocks/libs/kumi-store/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0
-	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0
+	github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-events/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-keys/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-openapi/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-ratelimit/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-runtime/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-storage/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-storage/go/azblob v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-storage/go/gcs v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-storage/go/s3 v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-store/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1
+	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/pressly/goose/v3 v3.30.2
-	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/twmb/franz-go v1.22.4
 	github.com/twmb/franz-go/pkg/kadm v1.20.1
 	go.opentelemetry.io/otel v1.48.0
@@ -116,6 +115,7 @@ require (
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.8.2 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
+	github.com/testcontainers/testcontainers-go v0.45.0 // indirect
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.45.0 // indirect
 	github.com/testcontainers/testcontainers-go/modules/redpanda v0.45.0 // indirect
 	github.com/tinylib/msgp v1.6.5 // indirect
@@ -159,31 +159,3 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/ini.v1 v1.67.3 // indirect
 )
-
-replace github.com/kumi-blocks/libs/kumi-keys/go => ./../libs/kumi-keys/go
-
-replace github.com/kumi-blocks/libs/kumi-auth/go => ./../libs/kumi-auth/go
-
-replace github.com/kumi-blocks/libs/kumi-core/go => ./../libs/kumi-core/go
-
-replace github.com/kumi-blocks/libs/kumi-events/go => ./../libs/kumi-events/go
-
-replace github.com/kumi-blocks/libs/kumi-runtime/go => ./../libs/kumi-runtime/go
-
-replace github.com/kumi-blocks/libs/kumi-store/go => ./../libs/kumi-store/go
-
-replace github.com/kumi-blocks/libs/kumi-storage/go => ./../libs/kumi-storage/go
-
-replace github.com/kumi-blocks/libs/kumi-storage/go/s3 => ./../libs/kumi-storage/go/s3
-
-replace github.com/kumi-blocks/libs/kumi-storage/go/azblob => ./../libs/kumi-storage/go/azblob
-
-replace github.com/kumi-blocks/libs/kumi-storage/go/gcs => ./../libs/kumi-storage/go/gcs
-
-replace github.com/kumi-blocks/libs/kumi-tenancy/go => ./../libs/kumi-tenancy/go
-
-replace github.com/kumi-blocks/libs/kumi-testkit/go => ./../libs/kumi-testkit/go
-
-replace github.com/kumi-blocks/libs/kumi-openapi/go => ./../libs/kumi-openapi/go
-
-replace github.com/kumi-blocks/libs/kumi-ratelimit/go => ./../libs/kumi-ratelimit/go
