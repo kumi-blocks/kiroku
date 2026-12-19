@@ -29,5 +29,5 @@ jobs:
       contract: api/openapi/kiroku.v1.yaml
       allow-breaking: ${{ contains(github.event.pull_request.labels.*.name, 'api-breaking') }}
     secrets:
-      KUMI_DOCS_APP_ID: ${{ secrets.KUMI_DOCS_APP_ID }}
-      KUMI_DOCS_APP_PRIVATE_KEY: ${{ secrets.KUMI_DOCS_APP_PRIVATE_KEY }}
+      KUMI_APP_ID: ${{ secrets.KUMI_APP_ID }}
+      KUMI_APP_PRIVATE_KEY: ${{ secrets.KUMI_APP_PRIVATE_KEY }}
