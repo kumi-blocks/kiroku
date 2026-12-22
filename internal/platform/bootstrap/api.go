@@ -52,8 +52,8 @@ func NewAPIRouter(cfg APIRouterConfig) (*http.ServeMux, error) {
 	})
 }
 
-// NewRateLimit is step 4 of the request chain (ADR 02): one bucket per tid:kiroku. Without a default rate nothing is
-// limited (ADR 12).
+// NewRateLimit is step 4 of the request chain (ADR 02): one bucket per tid:kiroku, with the rate of the
+// tenant's contract, or RATELIMIT_DEFAULT_* when the contract sets none. Without both nothing is limited (ADR 12).
 func NewRateLimit(cfg ratelimit.Config, logger *slog.Logger) (func(http.Handler) http.Handler, func(), error) {
 	if cfg.Product == "" {
 		cfg.Product = rateLimitBucket
@@ -63,5 +63,5 @@ func NewRateLimit(cfg ratelimit.Config, logger *slog.Logger) (func(http.Handler)
 		return nil, nil, err
 	}
 	logger.Info("rate limiting requests", "backend", string(cfg.Backend), "default_rps", cfg.DefaultRPS, "default_burst", cfg.DefaultBurst)
-	return ratelimit.NewMiddleware(limiter, cfg.Product, ratelimit.NewStaticPolicy(cfg.DefaultPolicy()), logger), closeLimiter, nil
+	return ratelimit.NewMiddleware(limiter, cfg.Product, ratelimit.NewContractPolicy(cfg.DefaultPolicy()), logger), closeLimiter, nil
 }

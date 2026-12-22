@@ -114,6 +114,7 @@ O CI (`.github/workflows/ci.yml`) roda `make build lint test` em PR e em merge n
 | `KIROKU_EXPORTS_BUCKET` | | bucket das exportações, sem lock e com cifra em repouso; outro que o do archive. Sem ele, `POST /exports` responde `409` `KIROKU-0004` |
 | `STORAGE_PROVIDER`, `STORAGE_*` | | provedor dos dois buckets pela `kumi-storage` (ADR 33): `s3` (AWS S3, MinIO), `azure` ou `gcs`, e as variáveis do provedor no README da lib |
 | `KEYS_PROVIDER`, `KEYS_*` | | porta de chaves (`local` ou `vault`) do anel `kiroku-checkpoint`. Sem ela, os checkpoints não são assinados |
+| `RATELIMIT_DEFAULT_RPS`, `RATELIMIT_DEFAULT_BURST` | sem limite | taxa do tenant cujo contrato não define `rate`; a do contrato vale quando existe |
 | `AUDIT_ACCESS_READS` | `off` | política de leitura do próprio Kiroku: `kiroku` lê `kiroku.settings.v1` |
 | `TENANCY_FEED` | | `kafka` ou `file` (BYOC com um tenant) |
 | `TENANCY_FEED_STALE_AFTER` | `90s` | idade em que o registro é dado como velho e a ingestão passa a aceitar tudo |
