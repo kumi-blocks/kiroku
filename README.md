@@ -1,6 +1,6 @@
-# platform-kiroku
+# Kiroku
 
-Binário do Kiroku, a trilha de auditoria do cliente: por tenant, só de inserção e encadeada por hash. É uma extensão, não um produto: vem com qualquer produto e o cliente liga e desliga (ADR 41). Ele lê os fatos dos serviços (Kura, Kagi, Kanri, Nagare) e os registros de acesso que o Collector põe em `kumi.access.v1`, grava cada um como entrada de uma das duas cadeias do tenant (`change` e `access`), assina o topo de cada cadeia uma vez por dia, arquiva os meses fechados em object storage com object lock (pela `kumi-storage`, ADR 33) e serve a leitura, a verificação e as exportações. As decisões estão nos ADRs 23 e 41.
+Binário do Kiroku (記録, registro), a trilha de auditoria do cliente: por tenant, só de inserção e encadeada por hash. É uma extensão, não um produto: vem com qualquer produto e o cliente liga e desliga (ADR 41). Ele lê os fatos dos serviços (Kura, Kagi, Kanri, Nagare) e os registros de acesso que o Collector põe em `kumi.access.v1`, grava cada um como entrada de uma das duas cadeias do tenant (`change` e `access`), assina o topo de cada cadeia uma vez por dia, arquiva os meses fechados em object storage com object lock (pela `kumi-storage`, ADR 33) e serve a leitura, a verificação e as exportações. As decisões estão nos ADRs 23 e 41.
 
 ## Objetivo
 
