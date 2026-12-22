@@ -23,7 +23,7 @@ import (
 
 const (
 	exportBatch        = 500
-	maxExportsPerRun   = 5
+	exportsPerRead     = 5
 	maxExpiredPerRun   = 100
 	exportTempPattern  = "kiroku-export-*"
 	exportReadyMessage = "export ready"
@@ -79,8 +79,8 @@ type RunExportsDeps struct {
 	Logger     *slog.Logger
 }
 
-// RunExports writes the pending exports of the tenant to <tenant>/<id> in the exports bucket and removes the expired
-// ones.
+// RunExports writes every pending export of the tenant to <tenant>/<id> in the exports bucket and removes the expired
+// ones. It leaves none for the next run, which is an hour away for a tenant with the trail off.
 type RunExports struct {
 	deps RunExportsDeps
 }
@@ -90,16 +90,20 @@ func NewRunExports(deps RunExportsDeps) *RunExports {
 }
 
 func (uc *RunExports) Execute(ctx context.Context) error {
-	pending, err := uc.deps.Exports.ListPendingExports(ctx, maxExportsPerRun)
-	if err != nil {
-		return err
-	}
-	for _, e := range pending {
-		if err := uc.writeExport(ctx, e); err != nil {
+	for {
+		pending, err := uc.deps.Exports.ListPendingExports(ctx, exportsPerRead)
+		if err != nil {
 			return err
 		}
+		for _, e := range pending {
+			if err := uc.writeExport(ctx, e); err != nil {
+				return err
+			}
+		}
+		if len(pending) < exportsPerRead {
+			return uc.expireExports(ctx)
+		}
 	}
-	return uc.expireExports(ctx)
 }
 
 func (uc *RunExports) writeExport(ctx context.Context, e domain.Export) error {
