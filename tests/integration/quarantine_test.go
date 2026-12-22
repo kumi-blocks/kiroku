@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,11 +95,16 @@ func TestTheTrailDoesNotTrustTheProducer(t *testing.T) {
 	if result := k.verify(tenant, domain.ChainAccess); !result.OK || result.Checked != 4 {
 		t.Fatalf("verify = %+v", result)
 	}
-	k.waitForQuarantined(k.cfg.AccessGroup(), 2)
+	for _, e := range k.waitForQuarantined(k.cfg.AccessGroup(), 2) {
+		if e.TenantID == tenant.ID.String() || e.TenantID == other.ID.String() {
+			t.Errorf("quarantined an access the trail can keep: %+v", e)
+		}
+	}
 }
 
-// waitForQuarantined waits for count entries in the dead letter topic of the group, each put there at the first try.
-func (k *kiroku) waitForQuarantined(group string, count int) {
+// waitForQuarantined waits for at least count entries in the dead letter topic of the group, each put there at the first
+// try. The group is new, so it also reads what other tests left in the topics.
+func (k *kiroku) waitForQuarantined(group string, count int) []dlq.Entry {
 	k.t.Helper()
 	tool, err := dlq.New(broker.Seeds)
 	if err != nil {
@@ -115,28 +121,29 @@ func (k *kiroku) waitForQuarantined(group string, count int) {
 			k.t.Errorf("quarantined = %+v", e)
 		}
 	}
-	if len(entries) != count {
-		k.t.Fatalf("%d quarantined, want %d", len(entries), count)
-	}
+	return entries
 }
 
-// TestAFactPostgresRefusesLeavesTheOthers sends a fact with NUL characters, which is recorded without them, one with a
-// number over the range of jsonb, which is not, and an ordinary one.
+// TestAFactPostgresRefusesLeavesTheOthers sends facts with NUL characters, which are recorded without them, one with a
+// number over the range of jsonb, which is not, and an ordinary one of the same transaction.
 func TestAFactPostgresRefusesLeavesTheOthers(t *testing.T) {
 	k := startKiroku(t, options{})
 	tenant := newTenant()
-	newFact := func(details string) fact {
-		f := newKagiFact(t, tenant, auditfact.Fact{
-			ID: ids.NewV7(), Action: "app.updated", TargetType: "app", TargetID: "app-1", Result: auditfact.ResultSuccess, OccurredAt: time.Now().UTC(),
-		})
-		f.payload = []byte(strings.Replace(string(f.payload), "{", `{"details":`+details+`,`, 1))
-		return f
-	}
-	publish(t, tenant, "/kagi", newFact(`{"name\u0000":"a\u0000b"}`), newFact(`{"n":1e200000}`), newFact(`{"name":"good"}`))
-	publish(t, tenant, "/kura", newKuraFact("kura.transaction.created.v1", "transaction", "tx\x00", 1, `{"id":"tx","status":"a\u0000b"}`))
-	k.waitForQuarantined(k.cfg.IngestGroup(), 1)
+	audit := newKagiFact(t, tenant, auditfact.Fact{
+		ID: ids.NewV7(), Action: "app.updated", TargetType: "app", TargetID: "app\x00", Result: auditfact.ResultSuccess, OccurredAt: time.Now().UTC(),
+		Details: map[string]any{"name\x00": "a\x00b"},
+	})
+	refused := newKuraFact("kura.transaction.created.v1", "transaction", "tx", 2, `{"id":"tx","amount":1e200000}`)
+	publish(t, tenant, "/kagi", audit)
+	publish(t, tenant, "/kura",
+		newKuraFact("kura.transaction.created.v1", "transaction", "tx", 1, `{"id":"tx","status":"a\u0000b"}`), refused,
+		newKuraFact("kura.transaction.created.v1", "transaction", "tx", 3, `{"id":"tx","status":"posted"}`))
 	if entries := k.waitForEntries(tenant, "kind=change", 3); len(entries) != 3 {
 		t.Fatalf("%d entries", len(entries))
+	}
+	mine := slices.DeleteFunc(k.waitForQuarantined(k.cfg.IngestGroup(), 1), func(e dlq.Entry) bool { return e.TenantID != tenant.ID.String() })
+	if len(mine) != 1 || mine[0].EventID != refused.id.String() || !strings.Contains(mine[0].Reason, domain.ErrUnstorable.Error()) {
+		t.Fatalf("quarantined = %+v", mine)
 	}
 	if result := k.verify(tenant, domain.ChainChange); !result.OK || result.Checked != 3 {
 		t.Fatalf("verify = %+v", result)
