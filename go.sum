@@ -159,8 +159,8 @@ github.com/klauspost/cpuid/v2 v2.4.2 h1:xRw7IZEsAgVCp6trS/DgWbTAqpixhmywgVgBjYGg
 github.com/klauspost/cpuid/v2 v2.4.2/go.mod h1:19jmZ9mjzoF//ddRSUsv0zfBTJWh3QJh9FNxZTMrGxU=
 github.com/klauspost/crc32 v1.3.0 h1:sSmTt3gUt81RP655XGZPElI0PelVTZ6YwCRnPSupoFM=
 github.com/klauspost/crc32 v1.3.0/go.mod h1:D7kQaZhnkX/Y0tstFGf8VUzv2UofNGqCjnC3zdHB0Hw=
-github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1.0.20261222161556-b01d5cee3883 h1:cSGnB3e0fM5urk+WlHgfrHEbYdRpOsSDdh8VwhGkbMs=
-github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1.0.20261222161556-b01d5cee3883/go.mod h1:LYFSWDxRabWzFX1Ts1zsSJMGAYNp6nlzXbGywEKx10Q=
+github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755 h1:swvyhMfGvKmc6qaxeeA4deApoU8NE8pA14yGPx9mwTc=
+github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755/go.mod h1:RojYIbW+iluiyCQTQly7wY4tZPpz2BGe7+dM3z7JJ+0=
 github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47 h1:rxbJKh0QRRck4hhygjAFO+En7THpbuKc9OwYEtOoI8g=
 github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47/go.mod h1:EMtsFnn41MhlnZ6QMo1aAhXIapzSMagT+YGAJbFvzxU=
 github.com/kumi-blocks/libs/kumi-events/go v0.1.0-snapshot.1.0.20261222181037-a706c77b0021 h1:sLD+zzvs7EGXLry3cFyv0qBD2Q/pDeBkOxpsBoiaN6M=
@@ -169,10 +169,10 @@ github.com/kumi-blocks/libs/kumi-keys/go v0.1.0-snapshot.1 h1:nnyZWS7QhTHFo7XODV
 github.com/kumi-blocks/libs/kumi-keys/go v0.1.0-snapshot.1/go.mod h1:Ys2g142qbaN/Finh5eTJJZw2B8iXFpiOzd4FELErXY8=
 github.com/kumi-blocks/libs/kumi-openapi/go v0.1.0-snapshot.1 h1:ouOKCibJ8er17wijcDCndw3cytYFYB5UpeZyqqs5eFY=
 github.com/kumi-blocks/libs/kumi-openapi/go v0.1.0-snapshot.1/go.mod h1:8/TUOJDElVl6BzPzwgIeS1FMM/ooD12x4GdkX5kAm6o=
-github.com/kumi-blocks/libs/kumi-ratelimit/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47 h1:R7mIs1PK7NE+yE3f3YSXpizfhCa9qxWTkgrwsWbYGnc=
-github.com/kumi-blocks/libs/kumi-ratelimit/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47/go.mod h1:UGK7OxmEI9UiuSn1M5mBt0OnLcebUuG6RUkBxbVHesM=
-github.com/kumi-blocks/libs/kumi-runtime/go v0.1.0-snapshot.1 h1:ZdSVjLtqIM8k/EhxxrY1HeV/x0gJ+vg06PobMDtunKc=
-github.com/kumi-blocks/libs/kumi-runtime/go v0.1.0-snapshot.1/go.mod h1:rP5EklkkUKy7acgKX7/2WzeC+nfuezFk3OzLtkprTLY=
+github.com/kumi-blocks/libs/kumi-ratelimit/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755 h1:LZxq+W3OGqrGLJsUCy+RQ+UTXjuzcEz5Lw7uDFSKDr8=
+github.com/kumi-blocks/libs/kumi-ratelimit/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755/go.mod h1:UGK7OxmEI9UiuSn1M5mBt0OnLcebUuG6RUkBxbVHesM=
+github.com/kumi-blocks/libs/kumi-runtime/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755 h1:wT6EQn7P4bBLQEK96lSk4iuTPBP4T4+cDCg1gfys9tQ=
+github.com/kumi-blocks/libs/kumi-runtime/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755/go.mod h1:rP5EklkkUKy7acgKX7/2WzeC+nfuezFk3OzLtkprTLY=
 github.com/kumi-blocks/libs/kumi-storage/go v0.1.0-snapshot.1 h1:47US88bwtEhp67tFoEUb9EUo6TmA51QQtS7XMC7HfuQ=
 github.com/kumi-blocks/libs/kumi-storage/go v0.1.0-snapshot.1/go.mod h1:X58gltxqT38ParvBdNWSm4m+chCT2NDPq+iuAjoQGxY=
 github.com/kumi-blocks/libs/kumi-storage/go/azblob v0.1.0-snapshot.1 h1:bQy3xkof3ef5PJYSi40YlRdtJkM+szadtQFXhq8Qdas=

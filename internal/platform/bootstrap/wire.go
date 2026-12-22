@@ -2,14 +2,13 @@ package bootstrap
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kumi-blocks/libs/kumi-auth/go/accessaudit"
 	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
-	"github.com/kumi-blocks/libs/kumi-auth/go/rotation"
+	"github.com/kumi-blocks/libs/kumi-auth/go/guard"
 	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 	"github.com/kumi-blocks/libs/kumi-keys/go/keys"
 	keyslocal "github.com/kumi-blocks/libs/kumi-keys/go/keys/localkey"
@@ -276,13 +275,12 @@ func addAPI(a *app.App, cfg Config, source TenantSource, deps dependencies) (fun
 	if err != nil {
 		return func() {}, err
 	}
-	verifier, keySet, err := buildVerifier(cfg.Auth, a.Logger())
+	access, err := guard.New(guard.Config{Auth: cfg.Auth, Revocation: cfg.Revocation, Brokers: cfg.KafkaBrokers}, a.Logger())
 	if err != nil {
 		return func() {}, err
 	}
-	if err = addKeyRotationWatcher(a, cfg.AuthRotationBrokers, keySet); err != nil {
-		return func() {}, err
-	}
+	a.AddAPI(access)
+	a.AddReadinessCheck(access.Name(), access.Ready)
 	recorder, err := addAccessRecorder(a, cfg, source.Trail)
 	if err != nil {
 		return func() {}, err
@@ -293,7 +291,7 @@ func addAPI(a *app.App, cfg Config, source TenantSource, deps dependencies) (fun
 	}
 	router, err := NewAPIRouter(APIRouterConfig{
 		Routes:   NewAuditRoutes(deps.api, settingsGate, deps.exports, deps.signer, clock.System(), a.Logger()),
-		Verifier: verifier, Resolver: gate, RateLimit: rateLimit, AccessRecorder: recorder, DocsMode: docsMode, Logger: a.Logger(),
+		Verifier: access.Verifier(), Resolver: gate, RateLimit: rateLimit, AccessRecorder: recorder, DocsMode: docsMode, Logger: a.Logger(),
 	})
 	if err != nil {
 		closeLimiter()
@@ -317,30 +315,4 @@ func addAccessRecorder(a *app.App, cfg Config, trail *tenants.Trail) (auth.Acces
 	return accessaudit.NewRecorder(accessaudit.RecorderConfig{
 		Product: tenants.Extension, Source: source, Enabled: trail.ShouldRecordAccess, Logger: a.Logger(),
 	})
-}
-
-func buildVerifier(cfg auth.Config, logger *slog.Logger) (*auth.Verifier, *auth.RemoteKeySet, error) {
-	if err := cfg.Validate(); err != nil {
-		return nil, nil, fmt.Errorf("token validation: %w", err)
-	}
-	keySet := auth.NewRemoteKeySet(cfg.JWKSURL, auth.WithRefresh(cfg.JWKSRefreshEvery, cfg.JWKSMinRefreshWait))
-	verifier, err := auth.NewVerifier(keySet, cfg.Issuer, cfg.Audience, cfg.Leeway)
-	if err != nil {
-		return nil, nil, fmt.Errorf("token validation: %w", err)
-	}
-	logger.Info("validating tokens against jwks", "jwks_url", cfg.JWKSURL, "issuer", cfg.Issuer, "audience", cfg.Audience)
-	return verifier, keySet, nil
-}
-
-// addKeyRotationWatcher refreshes the JWKS as soon as Kagi announces a rotation; without it, a new kid is fetched on first sight.
-func addKeyRotationWatcher(a *app.App, brokers []string, keySet rotation.Refresher) error {
-	if len(brokers) == 0 {
-		return nil
-	}
-	watcher, err := rotation.NewWatcher(rotation.WatcherConfig{Brokers: brokers, Logger: a.Logger()}, keySet)
-	if err != nil {
-		return fmt.Errorf("key rotation watcher: %w", err)
-	}
-	a.AddAPI(watcher)
-	return nil
 }

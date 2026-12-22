@@ -7,6 +7,7 @@ import (
 
 	"github.com/kumi-blocks/libs/kumi-auth/go/accessaudit"
 	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
+	"github.com/kumi-blocks/libs/kumi-auth/go/revocation"
 	"github.com/kumi-blocks/libs/kumi-ratelimit/go/ratelimit"
 	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
 	tenantregistry "github.com/kumi-blocks/libs/kumi-tenancy/go/registry"
@@ -28,15 +29,15 @@ type Config struct {
 	AccessTopic string   `env:"KIROKU_ACCESS_TOPIC" envDefault:"kumi.access.v1"`
 	Database    postgres.Config
 	// Schema is the base of Kiroku's schema, <base>_kiroku; every tenant shares it under row level security.
-	Schema    string `env:"DATABASE_SCHEMA" envDefault:"kiroku"`
-	Registry  tenantregistry.Config
-	Auth      auth.Config
-	RateLimit ratelimit.Config
+	Schema     string `env:"DATABASE_SCHEMA" envDefault:"kiroku"`
+	Registry   tenantregistry.Config
+	Auth       auth.Config
+	Revocation revocation.Config
+	RateLimit  ratelimit.Config
 	// AccessAudit is Kiroku's own read policy source: the reads of the trail are audited too (ADR 23 section 11).
 	AccessAudit accessaudit.Config
 	// APIDocsMode is protected (token required, the SaaS default), public or off.
-	APIDocsMode         string   `env:"API_DOCS_MODE" envDefault:"protected"`
-	AuthRotationBrokers []string `env:"AUTH_ROTATION_BROKERS"`
+	APIDocsMode string `env:"API_DOCS_MODE" envDefault:"protected"`
 	// JobsDatabaseURL is the role of the loops that go through every tenant (relay, checkpoint, archive, export). It
 	// is never the API's role: RLS holds it to one tenant per transaction like the API (ADR 07).
 	JobsDatabaseURL string `env:"KIROKU_JOBS_DATABASE_URL"`

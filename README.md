@@ -101,6 +101,9 @@ O CI (`.github/workflows/ci.yml`) roda `make build lint test` em PR e em merge n
 | `KIROKU_WORKERS` | todos | workers deste processo |
 | `KIROKU_TOPICS` | `kura.*.v1` e `kagi/kanri/nagare.audit.v1` | tópicos dos fatos |
 | `KIROKU_ACCESS_TOPIC` | `kumi.access.v1` | registros de acesso em OTLP/JSON |
+| `KAFKA_BROKERS` | | obrigatória na API (tópicos do Kagi) e nos workers que usam o Kafka |
+| `AUTH_*` | | verificação do token (`kumi-auth/guard`) |
+| `AUTH_REVOCATION_BROKERS`, `AUTH_REVOCATION_TOPIC`, `AUTH_REVOCATION_LOOKBACK` | `KAFKA_BROKERS`, `kagi.access.v1`, `20m` | tópico de revogação do Kagi e janela relida na partida. O tópico precisa existir: o `/readyz` só responde 200 depois de lê-lo |
 | `KAFKA_GROUP_SUFFIX` | | sufixo dos grupos `kiroku` e `kiroku-access` |
 | `DATABASE_SCHEMA` | `kiroku` | base do schema: as tabelas ficam em `<base>_kiroku` |
 | `DATABASE_APP_ROLE`, `DATABASE_JOBS_ROLE` | | para o `migrate`: recebem os `GRANT`; superuser, `BYPASSRLS` ou herdeiro do dono é recusado |
