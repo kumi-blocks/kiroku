@@ -34,6 +34,21 @@ O registro de tenants traz os períodos em que cada cliente manteve a extensão 
 - O intervalo não se recupera. A cadeia não quebra: `seq` é dado na inserção. O primeiro fato de um recurso depois da volta é `baseline`, porque o último estado conhecido é de antes do período do evento.
 - Os descartados somam em `kumi.events.refused`, com `kumi.extension=kiroku`.
 
+## O que a ingestão recusa
+
+Uma entrada ruim nunca segura as que vêm depois, e uma falha do banco nunca custa uma entrada. Vale para os fatos e para os acessos:
+
+| Caso | O que acontece |
+|---|---|
+| Texto que o Postgres não guarda | O Kiroku não confia no produtor: NUL e UTF-8 inválido viram `U+FFFD`, e um texto longo é cortado e termina em `~` e parte do hash do original (`target_id` e caminho em 1024 bytes, nomes e ids em 255). O `record_hash` cobre o que foi gravado; o `data_hash`, o que chegou |
+| Falha passageira (conexão, tempo esgotado, serialização, partição que falta) | O consumidor espera e tenta de novo, sem limite. A posição não avança |
+| Dado que nunca vai entrar (ilegível, sem tenant ou sem id, recusado pelo Postgres por SQLSTATE 22, 54 ou `CHECK`) | Vai para a DLQ do grupo na primeira tentativa: `kiroku.dlq` ou `kiroku-access.dlq` |
+| Erro desconhecido | Cinco tentativas, depois a DLQ |
+
+- De uma mensagem de acessos, só o registro ruim vai para a DLQ, no formato do tópico. Liste e reprocesse com a CLI da `kumi-events`: `kumi-events dlq list -group kiroku-access` e `dlq replay`, que republica em `kiroku-access.retry`.
+- Métrica: `kumi.events.dead_letters`, por `messaging.consumer.group.name`. O log traz a origem e a causa, nunca a mensagem. Qualquer valor acima de zero pede atenção: é uma entrada fora da trilha.
+- O processo cria `<grupo>.retry` (7 dias) e `<grupo>.dlq` (30 dias) antes de consumir, e deixa como estão os que existem. Com o broker sem criação automática, a falta deles pararia o consumidor na primeira entrada recusada.
+
 ## Contrato
 
 O contrato sai do código: as operações são registradas com huma em `internal/audit/httpapi` e os erros vêm do catálogo `kumi-core/errs` mais os `KIROKU-*` de `internal/errcodes`. `httpapi.ExportSpec()` gera o documento; dele saem a política de escopo, a classe `x-kumi-audit` de cada rota, o Swagger UI (`/kiroku/v1/docs`) e o snapshot `api/openapi/kiroku.v1.yaml`. `make openapi` regrava o snapshot; `TestCommittedSpecIsWhatTheCodeServes` falha se ele não for o que o código serve.

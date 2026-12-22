@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -20,6 +21,8 @@ const (
 	DeleteRetention  = 7 * 24 * time.Hour
 	streamRetention  = 7 * 24 * time.Hour
 	streamPartitions = 3
+	// deadLetterRetention gives an operator a month to replay, as long as the inbox remembers an event.
+	deadLetterRetention = 30 * 24 * time.Hour
 )
 
 type topic struct {
@@ -42,10 +45,37 @@ func listTopics() []topic {
 	}
 }
 
+// listGroupTopics are the retry and dead letter topics of a consumer group.
+func listGroupTopics(group string) []topic {
+	return []topic{
+		{name: consumer.BuildRetryTopic(group), partitions: streamPartitions, configs: map[string]*string{
+			"cleanup.policy": new("delete"), "retention.ms": new(strconv.FormatInt(streamRetention.Milliseconds(), 10)),
+		}},
+		{name: consumer.BuildDeadLetterTopic(group), partitions: streamPartitions, configs: map[string]*string{
+			"cleanup.policy": new("delete"), "retention.ms": new(strconv.FormatInt(deadLetterRetention.Milliseconds(), 10)),
+		}},
+	}
+}
+
 // EnsureTopics creates the topics Kiroku publishes, or leaves the ones that exist as they are.
 func EnsureTopics(ctx context.Context, client *kgo.Client, replication int16) error {
+	return createTopics(ctx, client, replication, listTopics())
+}
+
+// EnsureGroupTopics creates the retry and dead letter topics of the groups, or leaves the ones that exist as they are: a
+// consumer stops at the first record it has to put aside until its dead letter topic exists.
+func EnsureGroupTopics(ctx context.Context, client *kgo.Client, replication int16, groups ...string) error {
+	for _, group := range groups {
+		if err := createTopics(ctx, client, replication, listGroupTopics(group)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func createTopics(ctx context.Context, client *kgo.Client, replication int16, topics []topic) error {
 	admin := kadm.NewClient(client)
-	for _, t := range listTopics() {
+	for _, t := range topics {
 		resp, err := admin.CreateTopic(ctx, t.partitions, replication, t.configs, t.name)
 		if err == nil {
 			err = resp.Err

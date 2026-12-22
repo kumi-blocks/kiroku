@@ -24,7 +24,6 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-events/go/auditfact"
 	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
-	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 	"github.com/kumi-blocks/libs/kumi-openapi/go/apierr"
 	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
@@ -104,7 +103,7 @@ func startKiroku(t *testing.T, opts options) *kiroku {
 		AccessTopic:      eventsapi.AccessTopic,
 		Schema:           opts.base,
 	}
-	createConsumerTopics(t, eventsapi.ConsumerName+cfg.KafkaGroupSuffix)
+	createGroupTopics(t, cfg)
 	queries := &queryCounter{}
 	k := &kiroku{
 		t: t, cfg: cfg, base: opts.base, source: *opts.source, queries: queries,
@@ -167,12 +166,15 @@ func openPool(t *testing.T, databaseURL string) *pgxpool.Pool {
 	return pool
 }
 
-// createConsumerTopics creates the retry and dead letter topics of the ingest consumer group, which the broker does
-// not create on first use.
-func createConsumerTopics(t *testing.T, group string) {
+// createGroupTopics creates the retry and dead letter topics of the consumers, as bootstrap does before they start.
+func createGroupTopics(t *testing.T, cfg bootstrap.Config) {
 	t.Helper()
-	err := broker.CreateTopics(context.Background(), topicPartitions, consumer.BuildRetryTopic(group), consumer.BuildDeadLetterTopic(group))
+	client, err := kgo.NewClient(kgo.SeedBrokers(broker.Seeds...))
 	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err = auditkafka.EnsureGroupTopics(context.Background(), client, cfg.KafkaReplication, cfg.IngestGroup(), cfg.AccessGroup()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -534,7 +536,7 @@ func (k *kiroku) waitForConsumers() {
 	}
 	defer client.Close()
 	admin := kadm.NewClient(client)
-	groups := []string{eventsapi.ConsumerName + k.cfg.KafkaGroupSuffix, domain.ConsumerAccess + k.cfg.KafkaGroupSuffix}
+	groups := []string{k.cfg.IngestGroup(), k.cfg.AccessGroup()}
 	waitFor(k.t, "the consumers to read everything", func() bool {
 		lags, err := admin.Lag(context.Background(), groups...)
 		if err != nil {

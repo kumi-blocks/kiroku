@@ -27,6 +27,8 @@ type memoryStore struct {
 	heads        map[domain.Chain]domain.ChainHead
 	entries      []domain.Entry
 	states       map[domain.TargetKey]domain.TargetState
+	// failInsert, when set, answers for the database before an entry is kept.
+	failInsert func(e domain.Entry) error
 }
 
 func newMemoryStore() *memoryStore {
@@ -62,6 +64,11 @@ func (s *memoryStore) SaveChainHead(ctx context.Context, head domain.ChainHead) 
 
 func (s *memoryStore) InsertEntry(ctx context.Context, e domain.Entry) error {
 	requireTx(ctx)
+	if s.failInsert != nil {
+		if err := s.failInsert(e); err != nil {
+			return err
+		}
+	}
 	s.entries = append(s.entries, e)
 	return nil
 }

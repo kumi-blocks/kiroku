@@ -3,7 +3,9 @@ package eventsapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +18,7 @@ import (
 type otlpExport struct {
 	ResourceLogs []struct {
 		ScopeLogs []struct {
-			LogRecords []otlpLogRecord `json:"logRecords"`
+			LogRecords []json.RawMessage `json:"logRecords"`
 		} `json:"scopeLogs"`
 	} `json:"resourceLogs"`
 }
@@ -40,22 +42,27 @@ type otlpAnyValue struct {
 	DoubleValue *float64        `json:"doubleValue"`
 }
 
-// DecodeAccessRecords reads the log records of one OTLP/JSON message and keeps the ones marked kumi.audit=access.
-func DecodeAccessRecords(data []byte) ([]domain.AccessRecord, error) {
+// AccessItem is one log record of a message. With Err the record could not be read, and Record has what could.
+type AccessItem struct {
+	Raw    json.RawMessage
+	Record domain.AccessRecord
+	Err    error
+}
+
+// DecodeAccessRecords reads the log records of one OTLP/JSON message and keeps the ones marked kumi.audit=access and the
+// ones it cannot read, each on its own: a bad record does not take the others of its batch with it.
+func DecodeAccessRecords(data []byte) ([]AccessItem, error) {
 	var export otlpExport
 	if err := json.Unmarshal(data, &export); err != nil {
 		return nil, fmt.Errorf("otlp: decode logs: %w", err)
 	}
-	var out []domain.AccessRecord
+	var out []AccessItem
 	for _, resource := range export.ResourceLogs {
 		for _, scope := range resource.ScopeLogs {
-			for _, lr := range scope.LogRecords {
-				record, err := decodeRecord(lr)
-				if err != nil {
-					return nil, err
-				}
-				if record.IsAccess() {
-					out = append(out, record)
+			for _, raw := range scope.LogRecords {
+				record, err := decodeRecord(raw)
+				if err != nil || record.IsAccess() {
+					out = append(out, AccessItem{Raw: raw, Record: record, Err: err})
 				}
 			}
 		}
@@ -63,28 +70,33 @@ func DecodeAccessRecords(data []byte) ([]domain.AccessRecord, error) {
 	return out, nil
 }
 
-func decodeRecord(lr otlpLogRecord) (domain.AccessRecord, error) {
+// EncodeAccessRecord is a message with that one log record.
+func EncodeAccessRecord(raw json.RawMessage) []byte {
+	return slices.Concat([]byte(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[`), raw, []byte(`]}]}]}`))
+}
+
+func decodeRecord(raw json.RawMessage) (domain.AccessRecord, error) {
+	var lr otlpLogRecord
+	if err := json.Unmarshal(raw, &lr); err != nil {
+		return domain.AccessRecord{}, fmt.Errorf("otlp: decode log record: %w", err)
+	}
 	r := domain.AccessRecord{Attributes: make(map[string]any, len(lr.Attributes)), TraceID: strings.ToLower(lr.TraceID)}
+	var problems []error
 	for _, kv := range lr.Attributes {
 		value, ok, err := decodeValue(kv.Value)
 		if err != nil {
-			return r, fmt.Errorf("otlp: attribute %s: %w", kv.Key, err)
+			problems = append(problems, fmt.Errorf("otlp: attribute %s: %w", kv.Key, err))
 		}
 		if ok {
 			r.Attributes[kv.Key] = value
 		}
 	}
 	at, err := decodeUnixNano(lr.TimeUnixNano)
-	if err != nil {
-		return r, err
-	}
-	if at.IsZero() {
-		if at, err = decodeUnixNano(lr.ObservedTimeUnixNano); err != nil {
-			return r, err
-		}
+	if err == nil && at.IsZero() {
+		at, err = decodeUnixNano(lr.ObservedTimeUnixNano)
 	}
 	r.Time = at
-	return r, nil
+	return r, errors.Join(append(problems, err)...)
 }
 
 func decodeValue(v otlpAnyValue) (any, bool, error) {

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
@@ -66,6 +67,9 @@ func (s *Store) runOperation(ctx context.Context, operation string, fn func(ctx 
 		err = fn(ctx, tx)
 	} else {
 		err = s.db.InTx(ctx, fn, opts...)
+	}
+	if isUnstorable(err) {
+		err = fmt.Errorf("%w: %w", domain.ErrUnstorable, err)
 	}
 	if err != nil {
 		if _, isDomain := errs.As(err); isDomain {

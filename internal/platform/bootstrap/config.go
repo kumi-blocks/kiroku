@@ -12,6 +12,7 @@ import (
 	tenantregistry "github.com/kumi-blocks/libs/kumi-tenancy/go/registry"
 
 	"github.com/kumi-blocks/kiroku/internal/audit/adapters/objectstore"
+	"github.com/kumi-blocks/kiroku/internal/audit/domain"
 	"github.com/kumi-blocks/kiroku/internal/audit/eventsapi"
 )
 
@@ -61,6 +62,10 @@ func (c Config) ListTopics() []string {
 	}
 	return c.Topics
 }
+
+func (c Config) IngestGroup() string { return eventsapi.ConsumerName + c.KafkaGroupSuffix }
+
+func (c Config) AccessGroup() string { return domain.ConsumerAccess + c.KafkaGroupSuffix }
 
 // CheckConfig refuses a configuration the process could not run with, before anything opens.
 func CheckConfig(cfg Config) error {

@@ -61,6 +61,10 @@ func newRecordEntry(store *auditpg.Store, clk clock.Clock) *command.RecordEntry 
 	})
 }
 
+func newDeduper(db *pgstore.DB, logger *slog.Logger) consumer.Deduper {
+	return eventsapi.NewPatientDeduper(inbox.New(db), auditpg.IsPassing, logger)
+}
+
 // NewIngestConsumer reads the facts of the services into the change chain; the inbox records each event in the same
 // transaction as its entry, so a redelivered event adds nothing (ADR 23 section 1). An event from when the tenant had
 // the trail off opens no transaction (ADR 41 section 4).
@@ -69,7 +73,7 @@ func NewIngestConsumer(db *pgstore.DB, cfg Config, source TenantSource, logger *
 	clk := clock.System()
 	ingest := command.NewIngestFact(command.IngestFactDeps{UnitOfWork: store, Entries: store, Record: newRecordEntry(store, clk), Captures: source.Trail})
 	return consumer.New(consumer.Config{
-		Name:      eventsapi.ConsumerName + cfg.KafkaGroupSuffix,
+		Name:      cfg.IngestGroup(),
 		Brokers:   cfg.KafkaBrokers,
 		Topics:    cfg.ListTopics(),
 		Tenants:   tenancy.IDResolver{},
@@ -77,7 +81,7 @@ func NewIngestConsumer(db *pgstore.DB, cfg Config, source TenantSource, logger *
 		Extension: tenants.Extension,
 		WaitReady: source.WaitLoaded,
 		Logger:    logger,
-	}, inbox.New(db), eventsapi.NewIngester(ingest, logger).HandleEvent)
+	}, newDeduper(db, logger), eventsapi.NewIngester(ingest, logger).HandleEvent)
 }
 
 // NewAccessConsumer reads the access records of kumi.access.v1 into the access chain (ADR 23 section 4).
@@ -85,14 +89,14 @@ func NewAccessConsumer(db *pgstore.DB, cfg Config, source TenantSource, logger *
 	store := auditpg.NewStore(db)
 	clk := clock.System()
 	return eventsapi.NewAccessConsumer(eventsapi.AccessConfig{
-		Group:     domain.ConsumerAccess + cfg.KafkaGroupSuffix,
+		Group:     cfg.AccessGroup(),
 		Brokers:   cfg.KafkaBrokers,
 		Topic:     cfg.AccessTopic,
 		Admit:     source.Trail.AdmitsAccess,
 		Extension: tenants.Extension,
 		WaitReady: source.WaitLoaded,
 		Logger:    logger,
-	}, inbox.New(db), command.NewIngestAccess(newRecordEntry(store, clk), clk))
+	}, newDeduper(db, logger), command.NewIngestAccess(newRecordEntry(store, clk), clk))
 }
 
 // addWorkers keeps the relay after the jobs in the list of loops: the pass of a tenant with the trail off runs them in
@@ -100,6 +104,9 @@ func NewAccessConsumer(db *pgstore.DB, cfg Config, source TenantSource, logger *
 func addWorkers(a *app.App, cfg Config, source TenantSource, deps dependencies, workers Workers) (func(), error) {
 	closeAll := func() {}
 	logger := a.Logger()
+	if err := ensureGroupTopics(cfg, workers); err != nil {
+		return closeAll, err
+	}
 	if workers.Ingest {
 		ingest, err := NewIngestConsumer(deps.api, cfg, source, logger)
 		if err != nil {
@@ -133,6 +140,26 @@ func addWorkers(a *app.App, cfg Config, source TenantSource, deps dependencies, 
 		}))
 	}
 	return closeAll, nil
+}
+
+// ensureGroupTopics creates the retry and dead letter topics of the consumers this process runs.
+func ensureGroupTopics(cfg Config, workers Workers) error {
+	var groups []string
+	if workers.Ingest {
+		groups = append(groups, cfg.IngestGroup())
+	}
+	if workers.Access {
+		groups = append(groups, cfg.AccessGroup())
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	client, err := kgo.NewClient(kgo.SeedBrokers(cfg.KafkaBrokers...))
+	if err != nil {
+		return fmt.Errorf("create kafka client: %w", err)
+	}
+	defer client.Close()
+	return auditkafka.EnsureGroupTopics(context.Background(), client, cfg.KafkaReplication, groups...)
 }
 
 // newProducer creates the topics Kiroku publishes before the relay sends to them.

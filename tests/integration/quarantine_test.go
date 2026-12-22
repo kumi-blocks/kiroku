@@ -1,0 +1,178 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-events/go/auditfact"
+	"github.com/kumi-blocks/libs/kumi-events/go/dlq"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	auditpg "github.com/kumi-blocks/kiroku/internal/audit/adapters/postgres"
+	"github.com/kumi-blocks/kiroku/internal/audit/domain"
+	"github.com/kumi-blocks/kiroku/internal/audit/eventsapi"
+)
+
+// newLongText is hex of random bytes, which Postgres cannot compress into an index row.
+func newLongText(t *testing.T) string {
+	t.Helper()
+	raw := make([]byte, 8000)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(raw)
+}
+
+// TestADenialOfAnyPathIsRecorded sends denied requests with paths Postgres does not store as they are, through the
+// recorder of kumi-auth, and an ordinary one after them.
+func TestADenialOfAnyPathIsRecorded(t *testing.T) {
+	k := startKiroku(t, options{})
+	tenant := newTenant()
+	long := newLongText(t)
+	paths := []string{"%00", "a%FFb", long, "ordinary"}
+	for _, path := range paths {
+		if resp := k.callWith(tenant, http.MethodGet, "/kiroku/v1/entries/"+path, nil, "kiroku:other:read"); resp.status != http.StatusForbidden {
+			t.Fatalf("status = %d", resp.status)
+		}
+	}
+	shipAccesses(t, k.accesses.takeRecords(tenant), newTraceID())
+	entries := k.waitForEntries(tenant, "kind=access", len(paths))
+	for i, want := range []string{"/kiroku/v1/entries/%00", "/kiroku/v1/entries/a%FFb", "/kiroku/v1/entries/" + long[:900], "/kiroku/v1/entries/ordinary"} {
+		if got := entries[i].Target.ID; !strings.HasPrefix(got, want) || len(got) > 1024 {
+			t.Errorf("target of %d = %.80q", i, got)
+		}
+		if got := entries[i].Details["route_pattern"]; got != "/kiroku/v1/entries/{entry_id}" {
+			t.Errorf("route pattern = %v", got)
+		}
+	}
+	if result := k.verify(tenant, domain.ChainAccess); !result.OK || result.Checked != int64(len(paths)) {
+		t.Fatalf("verify = %+v", result)
+	}
+}
+
+// buildRawAccess is an access as a producer that cleans nothing would send it.
+func buildRawAccess(tenant tenancy.Tenant, product, path string) *slog.Record {
+	r := slog.NewRecord(time.Now(), slog.LevelInfo, "access", 0)
+	r.AddAttrs(
+		slog.String(domain.AttrAuditMark, domain.AuditMarkAccess), slog.String(domain.AttrAccessID, ids.NewV7().String()),
+		slog.String(domain.AttrTenantID, tenant.ID.String()), slog.String(domain.AttrProduct, product), slog.String(domain.AttrRoute, "getEntry"),
+		slog.String(domain.AttrPath, path), slog.String(domain.AttrSubject, path), slog.String(domain.AttrMethod, path),
+		slog.String(domain.AttrClientIP, path), slog.String(domain.AttrErrorCode, path), slog.Int(domain.AttrStatus, http.StatusForbidden),
+	)
+	return &r
+}
+
+// TestTheTrailDoesNotTrustTheProducer sends accesses nobody cleaned, one without a tenant and an ordinary one of another
+// tenant, last.
+func TestTheTrailDoesNotTrustTheProducer(t *testing.T) {
+	k := startKiroku(t, options{})
+	tenant, other := newTenant(), newTenant()
+	long := newLongText(t)
+	raw := []slog.Record{
+		*buildRawAccess(tenant, "kura", "/x/\x00"), *buildRawAccess(tenant, "kura", "/x/\xff"), *buildRawAccess(tenant, "kura", "/x/"+long),
+		*buildRawAccess(tenant, long, "/x/long-product"), *buildRawAccess(tenancy.Tenant{}, "kura", "/x/no-tenant"),
+	}
+	shipAccesses(t, raw, newTraceID())
+	produce(t, &kgo.Record{Topic: eventsapi.AccessTopic, Value: []byte("not json")})
+	shipAccesses(t, []slog.Record{*buildRawAccess(other, "kura", "/x/ordinary")}, newTraceID())
+
+	k.waitForEntries(other, "kind=access", 1)
+	if entries := k.waitForEntries(tenant, "kind=access", 4); len(entries) != 4 {
+		t.Fatalf("%d entries", len(entries))
+	}
+	if result := k.verify(tenant, domain.ChainAccess); !result.OK || result.Checked != 4 {
+		t.Fatalf("verify = %+v", result)
+	}
+	k.waitForQuarantined(k.cfg.AccessGroup(), 2)
+}
+
+// waitForQuarantined waits for count entries in the dead letter topic of the group, each put there at the first try.
+func (k *kiroku) waitForQuarantined(group string, count int) {
+	k.t.Helper()
+	tool, err := dlq.New(broker.Seeds)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	defer tool.Close()
+	var entries []dlq.Entry
+	waitFor(k.t, "the quarantine of "+group, func() bool {
+		entries, err = tool.List(context.Background(), group, 0)
+		return err == nil && len(entries) >= count
+	})
+	for _, e := range entries {
+		if e.Attempts != "1" || e.Reason == "" {
+			k.t.Errorf("quarantined = %+v", e)
+		}
+	}
+	if len(entries) != count {
+		k.t.Fatalf("%d quarantined, want %d", len(entries), count)
+	}
+}
+
+// TestAFactPostgresRefusesLeavesTheOthers sends a fact with NUL characters, which is recorded without them, one with a
+// number over the range of jsonb, which is not, and an ordinary one.
+func TestAFactPostgresRefusesLeavesTheOthers(t *testing.T) {
+	k := startKiroku(t, options{})
+	tenant := newTenant()
+	newFact := func(details string) fact {
+		f := newKagiFact(t, tenant, auditfact.Fact{
+			ID: ids.NewV7(), Action: "app.updated", TargetType: "app", TargetID: "app-1", Result: auditfact.ResultSuccess, OccurredAt: time.Now().UTC(),
+		})
+		f.payload = []byte(strings.Replace(string(f.payload), "{", `{"details":`+details+`,`, 1))
+		return f
+	}
+	publish(t, tenant, "/kagi", newFact(`{"name\u0000":"a\u0000b"}`), newFact(`{"n":1e200000}`), newFact(`{"name":"good"}`))
+	publish(t, tenant, "/kura", newKuraFact("kura.transaction.created.v1", "transaction", "tx\x00", 1, `{"id":"tx","status":"a\u0000b"}`))
+	k.waitForQuarantined(k.cfg.IngestGroup(), 1)
+	if entries := k.waitForEntries(tenant, "kind=change", 3); len(entries) != 3 {
+		t.Fatalf("%d entries", len(entries))
+	}
+	if result := k.verify(tenant, domain.ChainChange); !result.OK || result.Checked != 3 {
+		t.Fatalf("verify = %+v", result)
+	}
+}
+
+// TestPostgresSaysWhatItRefuses writes past the cleaning of the domain, to hold the classification against the server.
+func TestPostgresSaysWhatItRefuses(t *testing.T) {
+	k := startKiroku(t, options{})
+	ctx := tenancy.WithTenant(context.Background(), newTenant())
+	long := newLongText(t)
+	for name, tc := range map[string]struct {
+		change     func(e *domain.Entry)
+		unstorable bool
+	}{
+		"nul in text":   {func(e *domain.Entry) { e.TargetID = "a\x00" }, true},
+		"invalid utf-8": {func(e *domain.Entry) { e.TargetID = "a\xff" }, true},
+		"nul in jsonb":  {func(e *domain.Entry) { e.Details = map[string]any{"a": "\x00"} }, true},
+		"long target":   {func(e *domain.Entry) { e.TargetID = long }, true},
+		"long action":   {func(e *domain.Entry) { e.Action = long }, true},
+		"no partition":  {func(e *domain.Entry) { e.RecordedAt = e.RecordedAt.AddDate(50, 0, 0) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tenant, _ := tenancy.FromContext(ctx)
+			entry, err := domain.BuildEntry(ids.NewV7(), tenant.ID, domain.ChainHead{Chain: domain.ChainAccess}, domain.Draft{
+				EventID: ids.NewV7(), Source: "kura", Kind: domain.KindAccess, Action: "kura.getAccount", Result: domain.ResultFailure,
+				OccurredAt: time.Now(), DataHash: domain.ComputeDataHash(nil),
+			}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.change(&entry)
+			err = auditpg.NewStore(k.db).InsertEntry(ctx, entry)
+			if err == nil || errors.Is(err, domain.ErrUnstorable) != tc.unstorable || auditpg.IsPassing(err) == tc.unstorable {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}

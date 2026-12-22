@@ -20,6 +20,8 @@
 - Three database roles: the app (`DATABASE_URL`), the jobs (`KIROKU_JOBS_DATABASE_URL`) and the owner (`KIROKU_MAINTENANCE_DATABASE_URL`). `migrate` refuses an app or jobs role that is superuser, has `BYPASSRLS` or inherits the owner.
 - Tables live in the schema `<DATABASE_SCHEMA>_kiroku`, not in `DATABASE_SCHEMA` itself.
 - The archive bucket must have object lock and encryption at rest, or the process refuses it. A local MinIO without KMS needs `STORAGE_REQUIRE_ENCRYPTION=false`.
+- Ingest errors have three ways out: `command.IsRefused` goes to the dead letter topic at once, `auditpg.IsPassing` waits for the database for ever (`eventsapi.PatientDeduper`), anything else gets five tries and then the dead letter topic. Classify by SQLSTATE or typed error, never by text. A row without a partition is a `23514` without a constraint name, and it is passing.
+- `domain.BuildEntry` cleans the draft before it hashes it. A new text field of a producer needs a limit in `cleanDraft`.
 - `make api-lint` includes `mk/api.mk` from `../tools/kumi-apitools`, or clones the tools repo into `~/.cache/kumi/tools` on first use.
 - `config/local.env` binds `:8160`, the same port as Mado's local profile, and both use `ADMIN_ADDR=:8161`.
 

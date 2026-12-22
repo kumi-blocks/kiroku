@@ -2,7 +2,6 @@ package eventsapi
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"strings"
 
@@ -48,7 +47,7 @@ func (i *Ingester) HandleEvent(ctx context.Context, event cloudevent.Event) erro
 		}
 	}
 	entry, err := i.ingest.Execute(ctx, command.IngestFactInput{Event: event, TraceID: readTraceID(ctx)})
-	if errors.Is(err, command.ErrInvalidFact) {
+	if command.IsRefused(err) {
 		return consumer.MarkPermanent(err)
 	}
 	if err != nil {

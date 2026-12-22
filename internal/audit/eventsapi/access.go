@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
 	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -20,10 +22,9 @@ const (
 	// AccessTopic carries the access records the OTel Collector exports in otlp_json (ADR 23 section 4).
 	AccessTopic = "kumi.access.v1"
 
-	maxPollRecords = 100
-	commitTimeout  = 10 * time.Second
-	initialBackoff = 200 * time.Millisecond
-	maxBackoff     = 10 * time.Second
+	maxPollRecords  = 100
+	commitTimeout   = 10 * time.Second
+	deliveryTimeout = 10 * time.Second
 )
 
 type AccessConfig struct {
@@ -43,13 +44,16 @@ type AccessConfig struct {
 
 // AccessConsumer reads kumi.access.v1, which is not CloudEvents but OTLP: it takes the tenant from the tid of each
 // record, deduplicates by kumi.access.id in the same inbox as the facts, and commits an offset only after the effect.
+// An access that can never be an entry goes to <Group>.dlq, and a replay of it comes back by <Group>.retry, as in the
+// consumer of kumi-events.
 type AccessConsumer struct {
-	cfg        AccessConfig
-	client     *kgo.Client
-	clientOpts []kgo.Opt
-	deduper    consumer.Deduper
-	ingest     *command.IngestAccess
-	logger     *slog.Logger
+	cfg         AccessConfig
+	client      *kgo.Client
+	clientOpts  []kgo.Opt
+	deduper     consumer.Deduper
+	deadLetters *consumer.DeadLetterWriter
+	ingest      *command.IngestAccess
+	logger      *slog.Logger
 }
 
 func NewAccessConsumer(cfg AccessConfig, deduper consumer.Deduper, ingest *command.IngestAccess) (*AccessConsumer, error) {
@@ -68,10 +72,12 @@ func NewAccessConsumer(cfg AccessConfig, deduper consumer.Deduper, ingest *comma
 	opts := append([]kgo.Opt{
 		kgo.SeedBrokers(cfg.Brokers...),
 		kgo.ConsumerGroup(cfg.Group),
-		kgo.ConsumeTopics(cfg.Topic),
+		kgo.ConsumeTopics(cfg.Topic, consumer.BuildRetryTopic(cfg.Group)),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(),
+		kgo.AllowAutoTopicCreation(),
+		kgo.RecordDeliveryTimeout(deliveryTimeout),
 	}, cfg.ClientOptions...)
 	if err := kgo.ValidateOpts(opts...); err != nil {
 		return nil, fmt.Errorf("eventsapi: access client: %w", err)
@@ -95,6 +101,7 @@ func (c *AccessConsumer) Run(ctx context.Context) error {
 		return fmt.Errorf("eventsapi: access client: %w", err)
 	}
 	c.client = client
+	c.deadLetters = consumer.NewDeadLetterWriter(c.cfg.Group, client, c.logger)
 	defer c.client.CloseAllowingRebalance()
 	for {
 		fetches := c.client.PollRecords(ctx, maxPollRecords)
@@ -116,48 +123,74 @@ func (c *AccessConsumer) Run(ctx context.Context) error {
 	}
 }
 
-// processRecord returns an error only when ctx ended: a record is retried until its entries are written.
+// processRecord returns an error only when ctx ended: each access of the record is by then an entry of the trail or in
+// the dead letter topic of the group.
 func (c *AccessConsumer) processRecord(ctx context.Context, record *kgo.Record) error {
-	accesses, err := DecodeAccessRecords(record.Value)
+	items, err := DecodeAccessRecords(record.Value)
 	if err != nil {
-		c.logger.WarnContext(ctx, "undecodable access message skipped", "partition", record.Partition, "offset", record.Offset, "error", err)
-		return nil
+		return c.deadLetters.Write(ctx, record, err, 1)
 	}
-	for _, access := range accesses {
-		if err := c.recordWithRetry(ctx, access); err != nil {
+	for _, item := range items {
+		attempts, err := c.recordAccess(ctx, item)
+		if err == nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err = c.deadLetters.Write(ctx, buildQuarantined(record, item), err, attempts); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c *AccessConsumer) recordWithRetry(ctx context.Context, access domain.AccessRecord) error {
-	tenantID, accessID, err := access.ReadIDs()
-	if err != nil {
-		c.logger.WarnContext(ctx, "access record without tenant or id skipped", "error", err)
-		return nil
+// recordAccess answers how many times it tried. An error Kiroku does not know is tried a few times, as the fact consumer
+// does, so no access holds the ones behind it.
+func (c *AccessConsumer) recordAccess(ctx context.Context, item AccessItem) (int, error) {
+	if item.Err != nil {
+		return 1, item.Err
 	}
-	if !c.cfg.Admit(tenantID, access.Time) {
+	tenantID, accessID, err := item.Record.ReadIDs()
+	if err != nil {
+		return 1, err
+	}
+	if !c.cfg.Admit(tenantID, item.Record.Time) {
 		consumer.CountRefused(ctx, c.cfg.Extension)
-		return nil
+		return 0, nil
 	}
 	tenantCtx := tenancy.WithTenant(ctx, tenancy.Tenant{ID: tenantID})
 	backoff := initialBackoff
-	for {
+	for attempt := 1; ; attempt++ {
 		_, err := c.deduper.ProcessOnce(tenantCtx, domain.ConsumerAccess, accessID, func(ctx context.Context) error {
-			_, err := c.ingest.Execute(ctx, access)
+			_, err := c.ingest.Execute(ctx, item.Record)
 			return err
 		})
-		if err == nil {
-			return nil
+		if err == nil || command.IsRefused(err) || attempt >= consumer.DefaultMaxAttempts {
+			return attempt, err
 		}
-		c.logger.WarnContext(ctx, "access record not recorded, retrying", "access_id", accessID.String(), "tenant_id", tenantID.String(), "error", err)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(backoff):
+		c.logger.WarnContext(ctx, "access record not recorded, retrying", "access_id", accessID.String(), "tenant_id", tenantID.String(), "attempt", attempt, "error", err)
+		if waitErr := wait(ctx, backoff); waitErr != nil {
+			return attempt, waitErr
 		}
 		backoff = min(2*backoff, maxBackoff)
+	}
+}
+
+// buildQuarantined is a message with only the access that failed, in the format of the topic, so a replay of the dead
+// letter topic reads it as it reads any other. The headers name the access and its tenant when it has them.
+func buildQuarantined(record *kgo.Record, item AccessItem) *kgo.Record {
+	headers := slices.DeleteFunc(slices.Clone(record.Headers), func(h kgo.RecordHeader) bool {
+		return h.Key == cloudevent.HeaderID || h.Key == cloudevent.HeaderTenantID
+	})
+	if tenantID, accessID, err := item.Record.ReadIDs(); err == nil {
+		headers = append(headers,
+			kgo.RecordHeader{Key: cloudevent.HeaderID, Value: []byte(accessID.String())},
+			kgo.RecordHeader{Key: cloudevent.HeaderTenantID, Value: []byte(tenantID.String())})
+	}
+	return &kgo.Record{
+		Topic: record.Topic, Partition: record.Partition, Offset: record.Offset, Key: record.Key,
+		Value: EncodeAccessRecord(item.Raw), Headers: headers,
 	}
 }
 
