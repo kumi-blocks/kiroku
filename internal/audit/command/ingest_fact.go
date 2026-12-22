@@ -122,7 +122,7 @@ func (uc *IngestFact) buildDomainDraft(ctx context.Context, name cloudevent.Type
 	if err != nil {
 		return domain.Draft{}, err
 	}
-	key := domain.TargetKey{Source: name.Product, Type: name.Aggregate, ID: in.Event.Subject}
+	key := domain.TargetKey{Source: name.Product, Type: name.Aggregate, ID: domain.CleanTargetID(in.Event.Subject)}
 	details := map[string]any{"version": in.Event.AggregateVersion, "changes": map[string]any{}, "baseline": true}
 	if key.ID != "" {
 		prev, err := uc.deps.Entries.ReadTargetState(ctx, key)

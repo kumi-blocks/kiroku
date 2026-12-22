@@ -69,8 +69,8 @@ func (uc *RecordEntry) appendEntry(ctx context.Context, d domain.Draft) (domain.
 	if err = uc.deps.Entries.SaveChainHead(ctx, next); err != nil {
 		return domain.Entry{}, err
 	}
-	if d.Actor.ID != "" && d.Actor.Label != "" {
-		if err = uc.deps.Entries.SaveActorLabel(ctx, d.Actor.ID, d.Actor.Label, entry.RecordedAt); err != nil {
+	if entry.Actor.ID != "" && entry.Actor.Label != "" {
+		if err = uc.deps.Entries.SaveActorLabel(ctx, entry.Actor.ID, entry.Actor.Label, entry.RecordedAt); err != nil {
 			return domain.Entry{}, err
 		}
 	}

@@ -43,8 +43,12 @@ type Snapshot struct {
 
 // BuildSnapshot reads the fields of a payload that is a JSON object; anything else gives an empty snapshot.
 func BuildSnapshot(payload []byte, policy FieldPolicy, salt []byte) (Snapshot, bool) {
+	payload, err := cleanJSON(payload)
+	if err != nil {
+		return Snapshot{}, false
+	}
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(payload, &fields); err != nil || fields == nil {
+	if err = json.Unmarshal(payload, &fields); err != nil || fields == nil {
 		return Snapshot{}, false
 	}
 	s := Snapshot{Values: map[string]json.RawMessage{}, Personal: map[string]string{}}

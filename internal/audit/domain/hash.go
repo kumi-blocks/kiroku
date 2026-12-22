@@ -93,17 +93,12 @@ func BuildCanonicalJSON(v any) ([]byte, error) {
 
 // CanonicalizeJSON rewrites a JSON document in the canonical form of BuildCanonicalJSON.
 func CanonicalizeJSON(raw []byte) ([]byte, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var value any
-	if err := dec.Decode(&value); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNotCanonical, err)
-	}
-	if dec.More() {
-		return nil, fmt.Errorf("%w: trailing data", ErrNotCanonical)
+	value, err := decodeJSON(raw)
+	if err != nil {
+		return nil, err
 	}
 	var buf bytes.Buffer
-	if err := writeCanonical(&buf, value); err != nil {
+	if err = writeCanonical(&buf, value); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

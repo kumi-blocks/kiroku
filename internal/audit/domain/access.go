@@ -19,6 +19,7 @@ const (
 	AttrTokenID   = "jti"
 	AttrRoute     = "route"
 	AttrMethod    = "http.method"
+	AttrPattern   = "http.route"
 	AttrPath      = "url.path"
 	AttrStatus    = "http.status"
 	AttrErrorCode = "error.code"
@@ -67,7 +68,8 @@ func (r AccessRecord) ReadIDs() (tenantID, accessID ids.UUID, err error) {
 }
 
 // BuildAccessDraft is the access entry of a record: action <product>.<route>, success below 400, the actor from the
-// token (an app when it has no subject of its own), data_hash over the canonical JSON of the attributes.
+// token (an app when it has no subject of its own), the requested path as the target, data_hash over the canonical JSON
+// of the attributes.
 func BuildAccessDraft(r AccessRecord, now time.Time) (Draft, error) {
 	_, accessID, err := r.ReadIDs()
 	if err != nil {
@@ -82,23 +84,25 @@ func BuildAccessDraft(r AccessRecord, now time.Time) (Draft, error) {
 	if status >= 400 || status == 0 {
 		result = ResultFailure
 	}
+	path := CleanTargetID(r.readString(AttrPath))
 	product := r.readString(AttrProduct)
 	if product == "" {
 		product = "unknown"
 	}
-	route := r.readString(AttrRoute)
+	route := cleanText(r.readString(AttrRoute), maxNameBytes)
 	occurredAt := r.Time
 	if occurredAt.IsZero() {
 		occurredAt = now
 	}
 	details := map[string]any{
-		"method": r.readString(AttrMethod),
-		"path":   r.readString(AttrPath),
+		"method": cleanText(r.readString(AttrMethod), maxShortBytes),
+		"path":   path,
 		"status": status,
 		"route":  route,
 	}
-	addString(details, "token_id", r.readString(AttrTokenID))
-	addString(details, "client_id", r.readString(AttrClientID))
+	addString(details, "route_pattern", CleanTargetID(r.readString(AttrPattern)))
+	addString(details, "token_id", cleanText(r.readString(AttrTokenID), maxIDBytes))
+	addString(details, "client_id", cleanText(r.readString(AttrClientID), maxIDBytes))
 	if sensitive, ok := r.Attributes[AttrSensitive].(bool); ok {
 		details["sensitive"] = sensitive
 	}
@@ -108,7 +112,7 @@ func BuildAccessDraft(r AccessRecord, now time.Time) (Draft, error) {
 		Kind:       KindAccess,
 		Action:     product + "." + route,
 		TargetType: "route",
-		TargetID:   r.readString(AttrPath),
+		TargetID:   path,
 		Actor:      readAccessActor(r.readString(AttrSubject), r.readString(AttrClientID)),
 		Result:     result,
 		ErrorCode:  r.readString(AttrErrorCode),

@@ -106,9 +106,13 @@ type ChainHead struct {
 	LastRecordedAt time.Time
 }
 
-// BuildEntry links the draft after head: the next seq, the head's hash as prev_hash, and a recorded_at never before
-// the head's, so the time order of a chain is its seq order.
+// BuildEntry cleans the draft and links it after head: the next seq, the head's hash as prev_hash, and a recorded_at
+// never before the head's, so the time order of a chain is its seq order.
 func BuildEntry(id, tenantID ids.UUID, head ChainHead, d Draft, now time.Time) (Entry, error) {
+	d, err := cleanDraft(d)
+	if err != nil {
+		return Entry{}, err
+	}
 	recordedAt := TruncateTime(now)
 	if recordedAt.Before(head.LastRecordedAt) {
 		recordedAt = head.LastRecordedAt
@@ -116,10 +120,6 @@ func BuildEntry(id, tenantID ids.UUID, head ChainHead, d Draft, now time.Time) (
 	prev := head.LastHash
 	if prev == "" {
 		prev = GenesisHash
-	}
-	details := d.Details
-	if details == nil {
-		details = map[string]any{}
 	}
 	e := Entry{
 		ID:         id,
@@ -139,7 +139,7 @@ func BuildEntry(id, tenantID ids.UUID, head ChainHead, d Draft, now time.Time) (
 		TraceID:    d.TraceID,
 		OccurredAt: TruncateTime(d.OccurredAt),
 		RecordedAt: recordedAt,
-		Details:    details,
+		Details:    d.Details,
 		DataHash:   d.DataHash,
 		PrevHash:   prev,
 	}
