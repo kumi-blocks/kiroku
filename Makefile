@@ -17,7 +17,7 @@ build:
 	go build -ldflags "-X main.version=$(VERSION)" -o bin/platform-kiroku ./cmd/platform-kiroku
 
 openapi:
-	go test ./internal/audit/httpapi -run TestCommittedSpecIsWhatTheCodeServes -count=1 -update
+	go test ./internal/audit/httpapi -run TestCommitted -count=1 -update
 
 test:
 	go test -race -count=1 -cover ./...

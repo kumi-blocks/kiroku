@@ -1,0 +1,23 @@
+route,caller,scope,tenant,grants,second_factor
+GET /kiroku/v1/checkpoints,app,kiroku:audit:verify,own,,
+GET /kiroku/v1/checkpoints,person,kiroku:audit:verify,own,,
+GET /kiroku/v1/checkpoints/keys,app,kiroku:audit:verify,own,,
+GET /kiroku/v1/checkpoints/keys,person,kiroku:audit:verify,own,,
+GET /kiroku/v1/entries,app,kiroku:audit:read,own,,
+GET /kiroku/v1/entries,person,kiroku:audit:read,own,,
+GET /kiroku/v1/entries/{entry_id},app,kiroku:audit:read,own,,
+GET /kiroku/v1/entries/{entry_id},person,kiroku:audit:read,own,,
+GET /kiroku/v1/entries/{entry_id}/verify,app,kiroku:audit:verify,own,,
+GET /kiroku/v1/entries/{entry_id}/verify,person,kiroku:audit:verify,own,,
+GET /kiroku/v1/exports/{export_id},app,kiroku:audit:read,own,,
+GET /kiroku/v1/exports/{export_id},person,kiroku:audit:read,own,,
+GET /kiroku/v1/exports/{export_id}/content,app,kiroku:audit:read,own,,
+GET /kiroku/v1/exports/{export_id}/content,person,kiroku:audit:read,own,,
+GET /kiroku/v1/settings,app,kiroku:audit:read,own,,
+GET /kiroku/v1/settings,person,kiroku:audit:read,own,,
+POST /kiroku/v1/exports,app,kiroku:exports:write,own,,step_up
+POST /kiroku/v1/exports,person,kiroku:exports:write,own,,step_up
+POST /kiroku/v1/verify,app,kiroku:audit:verify,own,,
+POST /kiroku/v1/verify,person,kiroku:audit:verify,own,,
+PUT /kiroku/v1/settings,app,kiroku:settings:write,own,,step_up
+PUT /kiroku/v1/settings,person,kiroku:settings:write,own,,step_up

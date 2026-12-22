@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
 	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/registry"
@@ -49,16 +50,33 @@ func callRouter(router http.Handler, tenantID ids.UUID, method, path, body, scop
 	return rec
 }
 
-// TestEveryMarkedRouteAnswersTheChallenge fails when a scope is marked in the contract and the API ignores the mark
-// (ADR 40).
-func TestEveryMarkedRouteAnswersTheChallenge(t *testing.T) {
+// TestEveryRouteRefusesWhoItsScopeDoesNotTake sends each refused request of the contract to every route (ADR 42).
+func TestEveryRouteRefusesWhoItsScopeDoesNotTake(t *testing.T) {
 	spec, err := httpapi.ExportSpec()
 	if err != nil {
 		t.Fatal(err)
 	}
-	unchallenged, err := authtest.FindUnchallengedRoutes(newTestRouter(t, registry.New()), spec, httpapi.SecurityScheme)
-	if err != nil || len(unchallenged) > 0 {
-		t.Fatalf("marked routes without a challenge: %v %v", unchallenged, err)
+	policy, err := auth.NewRoutePolicyFromOpenAPI(spec, httpapi.SecurityScheme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	undenied, err := authtest.FindUndeniedRoutes(newTestRouter(t, registry.New()), policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range undenied {
+		t.Error(route)
+	}
+}
+
+// TestOnlyKumiAuthTellsCallersApart keeps the rule of who calls in the scopes (ADR 42).
+func TestOnlyKumiAuthTellsCallersApart(t *testing.T) {
+	findings, err := authtest.FindCallerChecks("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, finding := range findings {
+		t.Error(finding)
 	}
 }
 

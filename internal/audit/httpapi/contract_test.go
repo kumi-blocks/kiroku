@@ -9,14 +9,18 @@ import (
 
 	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
 	"github.com/kumi-blocks/libs/kumi-openapi/go/apierr"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/authtest"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/kumi-blocks/kiroku/internal/errcodes"
 )
 
-const committedSpec = "../../../api/openapi/kiroku.v1.yaml"
+const (
+	committedSpec   = "../../../api/openapi/kiroku.v1.yaml"
+	committedMatrix = "../../../api/openapi/kiroku.v1.access.csv"
+)
 
-var update = flag.Bool("update", false, "rewrite the committed OpenAPI document from the code")
+var update = flag.Bool("update", false, "rewrite the committed OpenAPI document and the access matrix from the code")
 
 func exportTestSpec(t *testing.T) []byte {
 	t.Helper()
@@ -43,6 +47,16 @@ func TestCommittedSpecIsWhatTheCodeServes(t *testing.T) {
 	}
 	if again := exportTestSpec(t); !bytes.Equal(spec, again) {
 		t.Fatal("the export is not deterministic")
+	}
+}
+
+func TestCommittedAccessMatrixIsWhatTheContractSays(t *testing.T) {
+	policy, err := auth.NewRoutePolicyFromOpenAPI(exportTestSpec(t), SecurityScheme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = authtest.CheckMatrixFile(committedMatrix, policy, *update); err != nil {
+		t.Fatal(err)
 	}
 }
 

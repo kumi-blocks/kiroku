@@ -2920,16 +2920,28 @@ x-kumi-scopes:
       label:
         en: Trail
         pt: Trilha
+      callers:
+        - person
+        - app
+      tenant: own
     - name: kiroku:audit:verify
       description: Verify entries and chains and read the signed checkpoints and their keys
       label:
         en: Verification
         pt: Verificação
+      callers:
+        - person
+        - app
+      tenant: own
     - name: kiroku:exports:write
       description: Export the entries a filter selects
       label:
         en: Exports
         pt: Exportações
+      callers:
+        - person
+        - app
+      tenant: own
       marks:
         - step_up
     - name: kiroku:settings:write
@@ -2937,5 +2949,9 @@ x-kumi-scopes:
       label:
         en: Audit settings
         pt: Configurações da trilha
+      callers:
+        - person
+        - app
+      tenant: own
       marks:
         - step_up

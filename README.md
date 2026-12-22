@@ -51,7 +51,7 @@ Uma entrada ruim nunca segura as que vêm depois, e uma falha do banco nunca cus
 
 ## Contrato
 
-O contrato sai do código: as operações são registradas com huma em `internal/audit/httpapi` e os erros vêm do catálogo `kumi-core/errs` mais os `KIROKU-*` de `internal/errcodes`. `httpapi.ExportSpec()` gera o documento; dele saem a política de escopo, a classe `x-kumi-audit` de cada rota, o Swagger UI (`/kiroku/v1/docs`) e o snapshot `api/openapi/kiroku.v1.yaml`. `make openapi` regrava o snapshot; `TestCommittedSpecIsWhatTheCodeServes` falha se ele não for o que o código serve.
+O contrato sai do código: as operações são registradas com huma em `internal/audit/httpapi` e os erros vêm do catálogo `kumi-core/errs` mais os `KIROKU-*` de `internal/errcodes`. `httpapi.ExportSpec()` gera o documento; dele saem a política de escopo, a classe `x-kumi-audit` de cada rota, o Swagger UI (`/kiroku/v1/docs`) e o snapshot `api/openapi/kiroku.v1.yaml`. `make openapi` regrava o snapshot e a matriz de acesso; `TestCommittedSpecIsWhatTheCodeServes` falha se ele não for o que o código serve.
 
 | Rota | Escopo |
 |---|---|
@@ -63,7 +63,9 @@ O contrato sai do código: as operações são registradas com huma em `internal
 | `GET /kiroku/v1/settings` | `kiroku:audit:read` |
 | `PUT /kiroku/v1/settings` | `kiroku:settings:write` |
 
-O bloco `x-kumi-scopes` na raiz do contrato (ADR 32) declara cada escopo com descrição, rótulo da página do console (`en` e `pt`) e marcas: `kiroku:exports:write` e `kiroku:settings:write` são `step_up` e entram no `tenant-admin` (a exceção da ADR 25 saiu, ADR 32 seção 2.4). A API impõe a marca (ADR 40): o token de uma pessoa sem MFA recebe `401` `insufficient_user_authentication`, e `TestEveryMarkedRouteAnswersTheChallenge` reprova uma marca ignorada. Ele é a fonte do catálogo do Kagi e sai de `internal/audit/httpapi/scopes.go`; `TestScopeBlockDeclaresExactlyTheScopesTheRoutesRequire` reprova escopo usado sem declaração e escopo declarado sem rota.
+Quem pode chamar cada rota está no escopo dela (ADR 42): uma pessoa ou um app do tenant do token, e só sobre ele. A `kumi-auth` recusa os outros com 403 `KUMI-0004` e um token sem `kumi_caller` com 401 `KUMI-0002`. A matriz completa está em `api/openapi/kiroku.v1.access.csv`.
+
+O bloco `x-kumi-scopes` na raiz do contrato (ADR 32) declara cada escopo com descrição, rótulo da página do console (`en` e `pt`), quem pode chamar (`callers`), sobre qual tenant (`tenant`, ADR 42) e marcas: `kiroku:exports:write` e `kiroku:settings:write` são `step_up` e entram no `tenant-admin` (a exceção da ADR 25 saiu, ADR 32 seção 2.4). A API impõe a marca (ADR 40): o token de uma pessoa sem MFA recebe `401` `insufficient_user_authentication`, e `TestEveryRouteRefusesWhoItsScopeDoesNotTake` reprova uma marca ignorada. Ele é a fonte do catálogo do Kagi e sai de `internal/audit/httpapi/scopes.go`; O processo não sobe com escopo usado sem declaração, escopo declarado sem rota ou declaração que fere as regras do ADR 42; `TestEveryRouteRefusesWhoItsScopeDoesNotTake` manda a toda rota um token de cada tipo de chamador, e `TestOnlyKumiAuthTellsCallersApart` reprova código que decide sozinho quem chama.
 
 As leituras da trilha também são auditadas: o router usa `auth.WithAccessAudit` com o gravador do `accessaudit` (`kumi.product=kiroku`).
 
@@ -82,7 +84,7 @@ O perfil `local` (`config/local.env`) usa o Postgres e o Redpanda do ambiente de
 make run              # build, migrate up e o processo, com KUMI_ENV=local e KUMI_CONFIG_DIR=config
 ```
 
-`make migrate` e `make migrate-status` rodam só as migrações. `make openapi` regrava `api/openapi/kiroku.v1.yaml`. Sem bucket e sem porta de chaves, o arquivo, as exportações e os checkpoints ficam desligados.
+`make migrate` e `make migrate-status` rodam só as migrações. `make openapi` regrava `api/openapi/kiroku.v1.yaml` e a matriz `api/openapi/kiroku.v1.access.csv`. Sem bucket e sem porta de chaves, o arquivo, as exportações e os checkpoints ficam desligados.
 
 ## Testar
 

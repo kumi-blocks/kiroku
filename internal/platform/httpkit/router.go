@@ -70,6 +70,9 @@ func NewRouter(cfg RouterConfig) (*http.ServeMux, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = policy.AddOpenRoutes(cfg.listOpenRoutes()); err != nil {
+		return nil, err
+	}
 	var opts []auth.MiddlewareOption
 	if cfg.RateLimit != nil {
 		opts = append(opts, auth.WithRateLimit(cfg.RateLimit))
@@ -79,7 +82,7 @@ func NewRouter(cfg RouterConfig) (*http.ServeMux, error) {
 	}
 	mux := http.NewServeMux()
 	cfg.Register(authMux{ServeMux: mux, authenticate: auth.NewMiddleware(cfg.Verifier, policy, cfg.Resolver, cfg.Logger, opts...)})
-	if err := mountDocs(mux, cfg); err != nil {
+	if err = mountDocs(mux, cfg); err != nil {
 		return nil, err
 	}
 	notFound := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -88,6 +91,19 @@ func NewRouter(cfg RouterConfig) (*http.ServeMux, error) {
 	mux.Handle(cfg.Prefix+"/", requireToken(cfg.Verifier, cfg.Logger, notFound))
 	mux.Handle("/", notFound)
 	return mux, nil
+}
+
+// listOpenRoutes are the routes out of the contract, which NewRouter mounts itself.
+func (c RouterConfig) listOpenRoutes() map[string]auth.OpenRoute {
+	routes := map[string]auth.OpenRoute{}
+	docsPattern := "GET " + c.Prefix + "/docs/"
+	switch c.DocsMode {
+	case DocsPublic:
+		routes[docsPattern] = auth.OpenRoute{Class: auth.OpenPublic, Reason: "The public contract, where API_DOCS_MODE opens it."}
+	case DocsProtected:
+		routes[docsPattern] = auth.OpenRoute{Class: auth.OpenToken, Reason: "The public contract, to who has a token."}
+	}
+	return routes
 }
 
 func mountDocs(mux *http.ServeMux, cfg RouterConfig) error {

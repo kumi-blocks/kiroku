@@ -3,13 +3,13 @@
 - Build and unit tests: `make build`, `make test`. One test: `go test ./internal/audit/domain -run TestName`.
 - Lint: `make lint` (gofmt, vet, golangci-lint with the `integration` tag, squawk on `migrations/kiroku`, and `api-lint` from `kumi-apitools`).
 - Integration (Docker, Testcontainers: Postgres, Redpanda and MinIO): `make test-integration`.
-- Contract: `make openapi` rewrites `api/openapi/kiroku.v1.yaml`. `TestCommittedSpecIsWhatTheCodeServes` fails when it is stale.
+- Contract: `make openapi` rewrites `api/openapi/kiroku.v1.yaml` and the access matrix `api/openapi/kiroku.v1.access.csv`. `TestCommittedSpecIsWhatTheCodeServes` fails when it is stale.
 - Run locally: `make run` (`KUMI_ENV=local`, `KUMI_CONFIG_DIR=config`, needs `KUMI_DEV_HOST`).
 
 # Conventions
 
 - The contract is code-first with huma in `internal/audit/httpapi`. Run `make openapi` after any route change and commit the YAML. Never edit it by hand.
-- Scopes are declared in `internal/audit/httpapi/scopes.go` (`x-kumi-scopes`, ADR 32). Every route needs exactly one declared scope.
+- Scopes are declared in `internal/audit/httpapi/scopes.go` (`x-kumi-scopes`, ADR 32). Every route needs exactly one declared scope. Each has its `callers` and `tenant` (ADR 42). `kumi-auth` decides who calls: never compare the tenant, the client or the amr of a token in a handler (`TestOnlyKumiAuthTellsCallersApart`). A change that widens the matrix needs a reason in the commit.
 - Error codes are `KIROKU-*` in `internal/errcodes`, on top of the `kumi-core/errs` catalog.
 - The hash input format (`kiroku.v1`, canonical JSON in the RFC 8785 style, RFC 3339 UTC dates with nine digits) is a stored contract. Changing it breaks verification of every existing chain.
 - Migrations go through squawk. A `-- squawk-ignore` needs a `-- reason: ...` line right above it.
