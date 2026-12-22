@@ -17,12 +17,12 @@ import (
 	"github.com/kumi-blocks/libs/kumi-runtime/go/app"
 	"github.com/kumi-blocks/libs/kumi-runtime/go/config"
 	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
-	tenantregistry "github.com/kumi-blocks/libs/kumi-tenancy/go/registry"
 
 	"github.com/kumi-blocks/libs/kumi-storage/go/storage"
 
 	"github.com/kumi-blocks/kiroku/internal/audit/adapters/keyport"
 	"github.com/kumi-blocks/kiroku/internal/audit/adapters/objectstore"
+	"github.com/kumi-blocks/kiroku/internal/audit/adapters/tenants"
 	"github.com/kumi-blocks/kiroku/internal/audit/domain"
 	"github.com/kumi-blocks/kiroku/internal/platform/httpkit"
 )
@@ -53,7 +53,7 @@ func Run(ctx context.Context, version string) error {
 	if err = checkWorkerConfig(cfg, workers); err != nil {
 		return err
 	}
-	tenants, err := addTenantRegistry(a, cfg)
+	source, err := addTenantSource(a, cfg)
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func Run(ctx context.Context, version string) error {
 		return err
 	}
 	defer deps.close()
-	closeAPI, err := addComponents(a, cfg, tenants, deps, workers)
+	closeAPI, err := addComponents(a, cfg, source, deps, workers)
 	if err != nil {
 		return err
 	}
@@ -241,18 +241,18 @@ func newDB(pool *pgxpool.Pool, cfg Config) *postgres.DB {
 	return postgres.NewDB(pool, postgres.WithSchema(cfg.Schema, schemaSuffix))
 }
 
-func addComponents(a *app.App, cfg Config, tenants *tenantregistry.Registry, deps dependencies, workers Workers) (func(), error) {
+func addComponents(a *app.App, cfg Config, source TenantSource, deps dependencies, workers Workers) (func(), error) {
 	closeAPI := func() {}
 	var err error
 	if a.RunMode().RunsAPI() {
-		if closeAPI, err = addAPI(a, cfg, tenants, deps); err != nil {
+		if closeAPI, err = addAPI(a, cfg, source, deps); err != nil {
 			return func() {}, err
 		}
 	}
 	if !a.RunMode().RunsWorker() {
 		return closeAPI, nil
 	}
-	closeWorkers, err := addWorkers(a, cfg, tenants, deps, workers)
+	closeWorkers, err := addWorkers(a, cfg, source, deps, workers)
 	return func() { closeWorkers(); closeAPI() }, err
 }
 
@@ -263,12 +263,16 @@ func parseWorkerSelection(cfg Config, runsWorker bool) (Workers, error) {
 	return ParseWorkers(cfg.Workers)
 }
 
-func addAPI(a *app.App, cfg Config, tenants *tenantregistry.Registry, deps dependencies) (func(), error) {
+func addAPI(a *app.App, cfg Config, source TenantSource, deps dependencies) (func(), error) {
 	docsMode, err := httpkit.ParseDocsMode(cfg.APIDocsMode)
 	if err != nil {
 		return func() {}, err
 	}
-	gate, err := NewTenantGate(tenants)
+	gate, err := NewTenantGate(source.Registry)
+	if err != nil {
+		return func() {}, err
+	}
+	settingsGate, err := NewSettingsGate(source.Registry)
 	if err != nil {
 		return func() {}, err
 	}
@@ -279,7 +283,7 @@ func addAPI(a *app.App, cfg Config, tenants *tenantregistry.Registry, deps depen
 	if err = addKeyRotationWatcher(a, cfg.AuthRotationBrokers, keySet); err != nil {
 		return func() {}, err
 	}
-	recorder, err := addAccessRecorder(a, cfg)
+	recorder, err := addAccessRecorder(a, cfg, source.Trail)
 	if err != nil {
 		return func() {}, err
 	}
@@ -288,7 +292,7 @@ func addAPI(a *app.App, cfg Config, tenants *tenantregistry.Registry, deps depen
 		return func() {}, err
 	}
 	router, err := NewAPIRouter(APIRouterConfig{
-		Routes:   NewAuditRoutes(deps.api, deps.exports, deps.signer, clock.System(), a.Logger()),
+		Routes:   NewAuditRoutes(deps.api, settingsGate, deps.exports, deps.signer, clock.System(), a.Logger()),
 		Verifier: verifier, Resolver: gate, RateLimit: rateLimit, AccessRecorder: recorder, DocsMode: docsMode, Logger: a.Logger(),
 	})
 	if err != nil {
@@ -299,9 +303,9 @@ func addAPI(a *app.App, cfg Config, tenants *tenantregistry.Registry, deps depen
 	return closeLimiter, nil
 }
 
-// addAccessRecorder audits the reads of the trail itself like any product's (ADR 23 section 11); with
-// AUDIT_ACCESS_READS=kiroku the policy comes from the settings watcher, which joins the API's readiness.
-func addAccessRecorder(a *app.App, cfg Config) (auth.AccessRecorder, error) {
+// addAccessRecorder audits the reads of the trail itself like any service's (ADR 23 section 11), while the
+// tenant has it on; with AUDIT_ACCESS_READS=kiroku the policy comes from the settings watcher, which joins the API's readiness.
+func addAccessRecorder(a *app.App, cfg Config, trail *tenants.Trail) (auth.AccessRecorder, error) {
 	source, watcher, err := accessaudit.NewSource(cfg.AccessAudit, cfg.KafkaBrokers, a.Logger())
 	if err != nil {
 		return nil, err
@@ -310,7 +314,9 @@ func addAccessRecorder(a *app.App, cfg Config) (auth.AccessRecorder, error) {
 		a.AddAPI(watcher)
 		a.AddReadinessCheck(watcher.Name(), watcher.Ready)
 	}
-	return accessaudit.NewRecorder(accessaudit.RecorderConfig{Product: productName, Source: source, Logger: a.Logger()})
+	return accessaudit.NewRecorder(accessaudit.RecorderConfig{
+		Product: tenants.Extension, Source: source, Enabled: trail.ShouldRecordAccess, Logger: a.Logger(),
+	})
 }
 
 func buildVerifier(cfg auth.Config, logger *slog.Logger) (*auth.Verifier, *auth.RemoteKeySet, error) {

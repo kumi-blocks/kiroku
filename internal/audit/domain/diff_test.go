@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fixedSalt() ([]byte, error) { return []byte("0123456789abcdef"), nil }
@@ -86,5 +87,27 @@ func TestMACDependsOnTheSalt(t *testing.T) {
 	b := ComputeFieldMAC([]byte("b"), "name", []byte(`"Ana"`))
 	if a == b || len(a) != 64 {
 		t.Fatalf("a=%s b=%s", a, b)
+	}
+}
+
+func TestAStateFromBeforeThePeriodIsForgotten(t *testing.T) {
+	start := time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		updatedAt time.Time
+		kept      bool
+	}{
+		"before":   {start.Add(-time.Microsecond), false},
+		"at start": {start, true},
+		"after":    {start.Add(time.Hour), true},
+	} {
+		if got := DropStale(&TargetState{UpdatedAt: tc.updatedAt}, start); (got != nil) != tc.kept {
+			t.Errorf("%s: kept = %v", name, got != nil)
+		}
+	}
+	if DropStale(&TargetState{UpdatedAt: start}, time.Time{}) == nil {
+		t.Error("a trail that was never off forgot a state")
+	}
+	if DropStale(nil, start) != nil {
+		t.Error("a state came out of nothing")
 	}
 }

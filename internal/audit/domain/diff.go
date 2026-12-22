@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"time"
 )
 
 const SaltSize = 32
@@ -31,6 +32,8 @@ type TargetState struct {
 	Values   map[string]json.RawMessage
 	Personal map[string]string
 	Salt     []byte
+	// UpdatedAt is when the last fact applied to the state happened, not when it was recorded.
+	UpdatedAt time.Time
 }
 
 type Snapshot struct {
@@ -120,8 +123,17 @@ type ChangeOutcome struct {
 	Save bool
 }
 
+// DropStale forgets a state from before captureStart: what changed while the trail was off would be told as if the
+// actor of the next fact had done it (ADR 41 section 5).
+func DropStale(state *TargetState, captureStart time.Time) *TargetState {
+	if state != nil && state.UpdatedAt.Before(captureStart) {
+		return nil
+	}
+	return state
+}
+
 // ApplyFact diffs a fact against the known state of its target. Without a state (first fact, or the state was
-// erased) the fact is a baseline: no changes, details.baseline = true (ADR 23, attack 2).
+// erased or dropped) the fact is a baseline: no changes, details.baseline = true (ADR 23, attack 2).
 func ApplyFact(prev *TargetState, key TargetKey, version int64, payload []byte, newSalt func() ([]byte, error)) (ChangeOutcome, error) {
 	policy := FindFieldPolicy(key.Source, key.Type)
 	details := map[string]any{"version": version}

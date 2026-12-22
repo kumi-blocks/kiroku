@@ -13,9 +13,11 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kumi-blocks/libs/kumi-auth/go/accessaudit"
 	"github.com/kumi-blocks/libs/kumi-core/go/clock"
@@ -29,10 +31,12 @@ import (
 	"github.com/kumi-blocks/libs/kumi-store/go/postgres"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/authtest"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	auditkafka "github.com/kumi-blocks/kiroku/internal/audit/adapters/kafka"
 	auditpg "github.com/kumi-blocks/kiroku/internal/audit/adapters/postgres"
+	audittenants "github.com/kumi-blocks/kiroku/internal/audit/adapters/tenants"
 	"github.com/kumi-blocks/kiroku/internal/audit/command"
 	"github.com/kumi-blocks/kiroku/internal/audit/domain"
 	"github.com/kumi-blocks/kiroku/internal/audit/eventsapi"
@@ -61,14 +65,17 @@ type kiroku struct {
 	router   http.Handler
 	recorder *apierr.Recorder
 	accesses *accessLog
+	source   bootstrap.TenantSource
+	// queries counts the statements of the API's role, which the consumers share.
+	queries *queryCounter
 }
 
 type options struct {
-	base     string
-	resolver tenancy.Resolver
-	exports  domain.ExportStore
-	signer   domain.CheckpointSigner
-	reads    accessaudit.PolicySource
+	base    string
+	source  *bootstrap.TenantSource
+	exports domain.ExportStore
+	signer  domain.CheckpointSigner
+	reads   accessaudit.PolicySource
 }
 
 // startKiroku runs the API, the fact ingest and the access consumer on the API's role and the schema under
@@ -78,8 +85,11 @@ func startKiroku(t *testing.T, opts options) *kiroku {
 	if opts.base == "" {
 		opts.base = baseSchema
 	}
-	if opts.resolver == nil {
-		opts.resolver = buildGate(t)
+	if opts.source == nil {
+		opts.source = &bootstrap.TenantSource{
+			Registry: tenants.Registry, Trail: audittenants.NewTrail(tenants.Registry, clock.System()),
+			WaitLoaded: func(context.Context) error { return nil },
+		}
 	}
 	if opts.reads == nil {
 		opts.reads = accessaudit.StaticSource{Policy: accessaudit.ReadsSensitive}
@@ -95,18 +105,20 @@ func startKiroku(t *testing.T, opts options) *kiroku {
 		Schema:           opts.base,
 	}
 	createConsumerTopics(t, eventsapi.ConsumerName+cfg.KafkaGroupSuffix)
+	queries := &queryCounter{}
 	k := &kiroku{
-		t: t, cfg: cfg, base: opts.base, db: openDB(t, appURL, opts.base), jobs: openDB(t, jobsURL, opts.base),
+		t: t, cfg: cfg, base: opts.base, source: *opts.source, queries: queries,
+		db: openDB(t, appURL, opts.base, queries), jobs: openDB(t, jobsURL, opts.base),
 		exports: opts.exports, signer: opts.signer, recorder: apierr.NewRecorder(), accesses: &accessLog{},
 	}
-	k.router = k.recorder.Wrap(k.newRouter(opts.resolver, opts.reads))
+	k.router = k.recorder.Wrap(k.newRouter(opts.reads))
 	t.Cleanup(k.checkAnsweredCodes)
 	logger := slog.New(slog.DiscardHandler)
-	ingest, err := bootstrap.NewIngestConsumer(k.db, cfg, logger)
+	ingest, err := bootstrap.NewIngestConsumer(k.db, cfg, k.source, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
-	access, err := bootstrap.NewAccessConsumer(k.db, cfg, logger)
+	access, err := bootstrap.NewAccessConsumer(k.db, cfg, k.source, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,19 +129,27 @@ func startKiroku(t *testing.T, opts options) *kiroku {
 	return k
 }
 
-func buildGate(t *testing.T) tenancy.Resolver {
+// queryCounter counts every statement of a pool, BEGIN and COMMIT included.
+type queryCounter struct{ count atomic.Int64 }
+
+func (c *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.count.Add(1)
+	return ctx
+}
+
+func (c *queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// openDB opens a pool on databaseURL over Kiroku's schema under base, as bootstrap does. tracers may be empty.
+func openDB(t *testing.T, databaseURL, base string, tracers ...pgx.QueryTracer) *postgres.DB {
 	t.Helper()
-	gate, err := tenants.BuildGate()
+	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gate
-}
-
-// openDB opens a pool on databaseURL over the product's schema under base, as bootstrap does.
-func openDB(t *testing.T, databaseURL, base string) *postgres.DB {
-	t.Helper()
-	pool, err := pgxpool.New(context.Background(), databaseURL)
+	for _, tracer := range tracers {
+		cfg.ConnConfig.Tracer = tracer
+	}
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,16 +179,26 @@ func createConsumerTopics(t *testing.T, group string) {
 
 // newRouter is the API as bootstrap builds it: the access recorder writes into k.accesses what the log pipeline
 // would carry to kumi.access.v1.
-func (k *kiroku) newRouter(resolver tenancy.Resolver, reads accessaudit.PolicySource) http.Handler {
+func (k *kiroku) newRouter(reads accessaudit.PolicySource) http.Handler {
 	k.t.Helper()
 	logger := slog.New(slog.DiscardHandler)
-	recorder, err := accessaudit.NewRecorder(accessaudit.RecorderConfig{Product: "kiroku", Source: reads, Logger: slog.New(k.accesses)})
+	recorder, err := accessaudit.NewRecorder(accessaudit.RecorderConfig{
+		Product: "kiroku", Source: reads, Enabled: k.source.Trail.ShouldRecordAccess, Logger: slog.New(k.accesses),
+	})
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	gate, err := bootstrap.NewTenantGate(k.source.Registry)
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	settingsGate, err := bootstrap.NewSettingsGate(k.source.Registry)
 	if err != nil {
 		k.t.Fatal(err)
 	}
 	router, err := bootstrap.NewAPIRouter(bootstrap.APIRouterConfig{
-		Routes:   bootstrap.NewAuditRoutes(k.db, k.exports, k.signer, clock.System(), logger),
-		Verifier: authtest.NewVerifier(), Resolver: resolver, AccessRecorder: recorder, DocsMode: httpkit.DocsProtected, Logger: logger,
+		Routes:   bootstrap.NewAuditRoutes(k.db, settingsGate, k.exports, k.signer, clock.System(), logger),
+		Verifier: authtest.NewVerifier(), Resolver: gate, AccessRecorder: recorder, DocsMode: httpkit.DocsProtected, Logger: logger,
 	})
 	if err != nil {
 		k.t.Fatal(err)
@@ -425,6 +455,10 @@ type fact struct {
 	version   int64
 	actor     cloudevent.Actor
 	payload   []byte
+	// operator marks the act of a Kumi operator, as auditfact does.
+	operator bool
+	// at is when the fact happened; now when zero.
+	at time.Time
 }
 
 func newKuraFact(eventType, aggregate, aggID string, version int64, payload string) fact {
@@ -450,7 +484,7 @@ func newAuditFact(t *testing.T, tenant tenancy.Tenant, product string, actor clo
 		t.Fatal(err)
 	}
 	return fact{id: msg.ID, eventType: msg.EventType, topic: msg.Topic, aggregate: msg.AggregateType, aggID: msg.AggregateID,
-		version: msg.AggregateVersion, actor: actor, payload: msg.Payload}
+		version: msg.AggregateVersion, actor: actor, payload: msg.Payload, operator: f.Operator != nil, at: msg.CreatedAt}
 }
 
 func publish(t *testing.T, tenant tenancy.Tenant, source string, facts ...fact) {
@@ -461,9 +495,15 @@ func publish(t *testing.T, tenant tenancy.Tenant, source string, facts ...fact) 
 		if err != nil {
 			t.Fatal(err)
 		}
+		if f.operator {
+			headers[cloudevent.HeaderOperator] = cloudevent.OperatorValue
+		}
+		if f.at.IsZero() {
+			f.at = time.Now()
+		}
 		record, err := cloudevent.BuildRecord(source, outbox.Message{
 			ID: f.id, TenantID: tenant.ID, AggregateType: f.aggregate, AggregateID: f.aggID, AggregateVersion: f.version,
-			EventType: f.eventType, Topic: f.topic, Headers: headers, Payload: f.payload, CreatedAt: time.Now(),
+			EventType: f.eventType, Topic: f.topic, Headers: headers, Payload: f.payload, CreatedAt: f.at,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -483,6 +523,31 @@ func produce(t *testing.T, records ...*kgo.Record) {
 	if err := client.ProduceSync(context.Background(), records...).FirstErr(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// waitForConsumers waits until both groups committed everything their topics hold.
+func (k *kiroku) waitForConsumers() {
+	k.t.Helper()
+	client, err := kgo.NewClient(kgo.SeedBrokers(broker.Seeds...))
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	defer client.Close()
+	admin := kadm.NewClient(client)
+	groups := []string{eventsapi.ConsumerName + k.cfg.KafkaGroupSuffix, domain.ConsumerAccess + k.cfg.KafkaGroupSuffix}
+	waitFor(k.t, "the consumers to read everything", func() bool {
+		lags, err := admin.Lag(context.Background(), groups...)
+		if err != nil {
+			return false
+		}
+		for _, group := range groups {
+			lag, ok := lags[group]
+			if !ok || lag.Error() != nil || lag.State != "Stable" || lag.Lag.Total() != 0 {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 func waitFor(t *testing.T, what string, done func() bool) {

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -27,9 +28,15 @@ const (
 
 type AccessConfig struct {
 	// Group is kiroku-access with KAFKA_GROUP_SUFFIX.
-	Group         string
-	Brokers       []string
-	Topic         string
+	Group   string
+	Brokers []string
+	Topic   string
+	// Admit refuses, before the deduplication, an access from when the tenant had the trail off. The refused ones count
+	// in kumi.events.refused under Extension.
+	Admit     func(tenantID ids.UUID, at time.Time) bool
+	Extension string
+	// WaitReady blocks Run before it joins the group: Admit answers by the tenant registry.
+	WaitReady     func(ctx context.Context) error
 	Logger        *slog.Logger
 	ClientOptions []kgo.Opt
 }
@@ -37,15 +44,20 @@ type AccessConfig struct {
 // AccessConsumer reads kumi.access.v1, which is not CloudEvents but OTLP: it takes the tenant from the tid of each
 // record, deduplicates by kumi.access.id in the same inbox as the facts, and commits an offset only after the effect.
 type AccessConsumer struct {
-	client  *kgo.Client
-	deduper consumer.Deduper
-	ingest  *command.IngestAccess
-	logger  *slog.Logger
+	cfg        AccessConfig
+	client     *kgo.Client
+	clientOpts []kgo.Opt
+	deduper    consumer.Deduper
+	ingest     *command.IngestAccess
+	logger     *slog.Logger
 }
 
 func NewAccessConsumer(cfg AccessConfig, deduper consumer.Deduper, ingest *command.IngestAccess) (*AccessConsumer, error) {
 	if cfg.Group == "" || len(cfg.Brokers) == 0 || deduper == nil || ingest == nil {
 		return nil, errors.New("eventsapi: the access consumer needs a group, brokers, a deduper and the ingest")
+	}
+	if cfg.Admit == nil || cfg.Extension == "" || cfg.WaitReady == nil {
+		return nil, errors.New("eventsapi: the access consumer needs the admission, its extension and the wait for the tenant registry")
 	}
 	if cfg.Topic == "" {
 		cfg.Topic = AccessTopic
@@ -53,24 +65,36 @@ func NewAccessConsumer(cfg AccessConfig, deduper consumer.Deduper, ingest *comma
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	opts := []kgo.Opt{
+	opts := append([]kgo.Opt{
 		kgo.SeedBrokers(cfg.Brokers...),
 		kgo.ConsumerGroup(cfg.Group),
 		kgo.ConsumeTopics(cfg.Topic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		kgo.DisableAutoCommit(),
 		kgo.BlockRebalanceOnPoll(),
-	}
-	client, err := kgo.NewClient(append(opts, cfg.ClientOptions...)...)
-	if err != nil {
+	}, cfg.ClientOptions...)
+	if err := kgo.ValidateOpts(opts...); err != nil {
 		return nil, fmt.Errorf("eventsapi: access client: %w", err)
 	}
-	return &AccessConsumer{client: client, deduper: deduper, ingest: ingest, logger: cfg.Logger.With("component", domain.ConsumerAccess)}, nil
+	return &AccessConsumer{cfg: cfg, clientOpts: opts, deduper: deduper, ingest: ingest, logger: cfg.Logger.With("component", domain.ConsumerAccess)}, nil
 }
 
 func (c *AccessConsumer) Name() string { return domain.ConsumerAccess }
 
+// Run creates the client only after WaitReady, because a client joins the group at once and would hold partitions it
+// does not read yet.
 func (c *AccessConsumer) Run(ctx context.Context) error {
+	if err := c.cfg.WaitReady(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("eventsapi: wait for the tenant registry: %w", err)
+	}
+	client, err := kgo.NewClient(c.clientOpts...)
+	if err != nil {
+		return fmt.Errorf("eventsapi: access client: %w", err)
+	}
+	c.client = client
 	defer c.client.CloseAllowingRebalance()
 	for {
 		fetches := c.client.PollRecords(ctx, maxPollRecords)
@@ -111,6 +135,10 @@ func (c *AccessConsumer) recordWithRetry(ctx context.Context, access domain.Acce
 	tenantID, accessID, err := access.ReadIDs()
 	if err != nil {
 		c.logger.WarnContext(ctx, "access record without tenant or id skipped", "error", err)
+		return nil
+	}
+	if !c.cfg.Admit(tenantID, access.Time) {
+		consumer.CountRefused(ctx, c.cfg.Extension)
 		return nil
 	}
 	tenantCtx := tenancy.WithTenant(ctx, tenancy.Tenant{ID: tenantID})

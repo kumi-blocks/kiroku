@@ -10,13 +10,14 @@ import (
 	"github.com/kumi-blocks/libs/kumi-ratelimit/go/ratelimit"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 
+	"github.com/kumi-blocks/kiroku/internal/audit/adapters/tenants"
 	"github.com/kumi-blocks/kiroku/internal/audit/httpapi"
 	"github.com/kumi-blocks/kiroku/internal/platform/httpkit"
 )
 
 const (
-	productName = "kiroku"
-	apiTitle    = "Kumi Audit API"
+	rateLimitBucket = tenants.Extension
+	apiTitle        = "Kumi Audit API"
 )
 
 type APIRouterConfig struct {
@@ -55,7 +56,7 @@ func NewAPIRouter(cfg APIRouterConfig) (*http.ServeMux, error) {
 // limited (ADR 12).
 func NewRateLimit(cfg ratelimit.Config, logger *slog.Logger) (func(http.Handler) http.Handler, func(), error) {
 	if cfg.Product == "" {
-		cfg.Product = productName
+		cfg.Product = rateLimitBucket
 	}
 	limiter, closeLimiter, err := ratelimit.NewLimiterFromConfig(cfg)
 	if err != nil {

@@ -40,7 +40,7 @@ RETURNING last_seq, last_hash, last_recorded_at`
     actor_id, actor_type, result, error_code, client_ip, trace_id, occurred_at, recorded_at, details, data_hash, prev_hash, record_hash)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20, $21, $22)`
 
-	readTargetState = `SELECT version, field_values::text, personal::text, salt FROM target_states
+	readTargetState = `SELECT version, field_values::text, personal::text, salt, updated_at FROM target_states
 WHERE source = $1 AND target_type = $2 AND target_id = $3`
 
 	saveTargetState = `INSERT INTO target_states (tenant_id, source, target_type, target_id, version, field_values, personal, salt, updated_at)
@@ -119,7 +119,7 @@ func (s *Store) ReadTargetState(ctx context.Context, key domain.TargetKey) (*dom
 	err := s.runOperation(ctx, "read_target_state", func(ctx context.Context, tx pgx.Tx) error {
 		var values, personal string
 		found := domain.TargetState{Key: key}
-		err := tx.QueryRow(ctx, readTargetState, key.Source, key.Type, key.ID).Scan(&found.Version, &values, &personal, &found.Salt)
+		err := tx.QueryRow(ctx, readTargetState, key.Source, key.Type, key.ID).Scan(&found.Version, &values, &personal, &found.Salt, &found.UpdatedAt)
 		if isNoRows(err) {
 			return nil
 		}
@@ -132,6 +132,7 @@ func (s *Store) ReadTargetState(ctx context.Context, key domain.TargetKey) (*dom
 		if err = json.Unmarshal([]byte(personal), &found.Personal); err != nil {
 			return fmt.Errorf("postgres: decode target personal fields: %w", err)
 		}
+		found.UpdatedAt = normalizeTime(found.UpdatedAt)
 		for name, raw := range found.Values {
 			if found.Values[name], err = domain.CanonicalizeJSON(raw); err != nil {
 				return err

@@ -26,7 +26,7 @@ type Config struct {
 	Topics      []string `env:"KIROKU_TOPICS"`
 	AccessTopic string   `env:"KIROKU_ACCESS_TOPIC" envDefault:"kumi.access.v1"`
 	Database    postgres.Config
-	// Schema is the base of the product's schema, <base>_kiroku; every tenant shares it under row level security.
+	// Schema is the base of Kiroku's schema, <base>_kiroku; every tenant shares it under row level security.
 	Schema    string `env:"DATABASE_SCHEMA" envDefault:"kiroku"`
 	Registry  tenantregistry.Config
 	Auth      auth.Config
@@ -46,6 +46,8 @@ type Config struct {
 	// SigningRing is the key port ring of the checkpoints; the KEYS_* variables configure the port itself.
 	SigningRing        string        `env:"KIROKU_CHECKPOINT_RING" envDefault:"kiroku-checkpoint"`
 	TenantScanInterval time.Duration `env:"KIROKU_TENANT_SCAN_INTERVAL" envDefault:"5s"`
+	// IdleInterval is how often a tenant with the trail off gets one pass of every loop, in place of the loops (ADR 41).
+	IdleInterval       time.Duration `env:"KIROKU_IDLE_INTERVAL" envDefault:"1h"`
 	RelayInterval      time.Duration `env:"KIROKU_RELAY_INTERVAL" envDefault:"500ms"`
 	CheckpointInterval time.Duration `env:"KIROKU_CHECKPOINT_INTERVAL" envDefault:"10m"`
 	ArchiveInterval    time.Duration `env:"KIROKU_ARCHIVE_INTERVAL" envDefault:"1h"`
@@ -75,6 +77,7 @@ func CheckConfig(cfg Config) error {
 		"KIROKU_TENANT_SCAN_INTERVAL": cfg.TenantScanInterval, "KIROKU_RELAY_INTERVAL": cfg.RelayInterval,
 		"KIROKU_CHECKPOINT_INTERVAL": cfg.CheckpointInterval, "KIROKU_ARCHIVE_INTERVAL": cfg.ArchiveInterval,
 		"KIROKU_EXPORT_INTERVAL": cfg.ExportInterval, "KIROKU_RETENTION_INTERVAL": cfg.RetentionInterval,
+		"KIROKU_IDLE_INTERVAL": cfg.IdleInterval,
 	} {
 		if d <= 0 {
 			problems = append(problems, fmt.Errorf("%s is %v, want a positive duration", name, d))

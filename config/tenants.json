@@ -1,18 +1,54 @@
 [
   {
     "tenant_id": "01990000-0000-7000-8000-00000000000a",
-    "version": 1,
+    "version": 2,
     "status": "active",
     "status_reason": null,
-    "products": {"kiroku": {"rate": null, "resource_limits": null, "usage_blocked": false}},
-    "updated_at": "2026-12-17T00:00:00Z"
+    "products": {
+      "kura": {
+        "rate": null,
+        "resource_limits": {},
+        "usage_blocked": false
+      }
+    },
+    "extensions": {
+      "kiroku": {
+        "rate": null,
+        "resource_limits": {},
+        "always_on": true
+      },
+      "nagare": {
+        "rate": null,
+        "resource_limits": {},
+        "always_on": true
+      }
+    },
+    "updated_at": "2026-12-22T00:00:00Z"
   },
   {
     "tenant_id": "01990000-0000-7000-8000-00000000000b",
-    "version": 1,
+    "version": 2,
     "status": "active",
     "status_reason": null,
-    "products": {"kiroku": {"rate": null, "resource_limits": null, "usage_blocked": false}},
-    "updated_at": "2026-12-17T00:00:00Z"
+    "products": {
+      "kura": {
+        "rate": null,
+        "resource_limits": {},
+        "usage_blocked": false
+      }
+    },
+    "extensions": {
+      "kiroku": {
+        "rate": null,
+        "resource_limits": {},
+        "always_on": true
+      },
+      "nagare": {
+        "rate": null,
+        "resource_limits": {},
+        "always_on": true
+      }
+    },
+    "updated_at": "2026-12-22T00:00:00Z"
   }
 ]

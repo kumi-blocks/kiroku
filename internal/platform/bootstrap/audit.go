@@ -12,12 +12,12 @@ import (
 	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 	"github.com/kumi-blocks/libs/kumi-runtime/go/app"
 	pgstore "github.com/kumi-blocks/libs/kumi-store/go/postgres"
-	tenantregistry "github.com/kumi-blocks/libs/kumi-tenancy/go/registry"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	auditkafka "github.com/kumi-blocks/kiroku/internal/audit/adapters/kafka"
 	auditpg "github.com/kumi-blocks/kiroku/internal/audit/adapters/postgres"
+	"github.com/kumi-blocks/kiroku/internal/audit/adapters/tenants"
 	"github.com/kumi-blocks/kiroku/internal/audit/command"
 	"github.com/kumi-blocks/kiroku/internal/audit/domain"
 	"github.com/kumi-blocks/kiroku/internal/audit/eventsapi"
@@ -31,8 +31,8 @@ const (
 )
 
 // NewAuditRoutes wires the API's use cases. exports and signer may be nil: exports answer KIROKU-0004 and the key set
-// is empty.
-func NewAuditRoutes(db *pgstore.DB, exports domain.ExportStore, signer domain.CheckpointSigner, clk clock.Clock, logger *slog.Logger) *httpapi.AuditRoutes {
+// is empty. settingsGate decides who may change the settings.
+func NewAuditRoutes(db *pgstore.DB, settingsGate tenancy.Resolver, exports domain.ExportStore, signer domain.CheckpointSigner, clk clock.Clock, logger *slog.Logger) *httpapi.AuditRoutes {
 	store := auditpg.NewStore(db)
 	getExport := query.NewGetExport(store, clk)
 	return httpapi.NewAuditRoutes(httpapi.UseCases{
@@ -50,6 +50,7 @@ func NewAuditRoutes(db *pgstore.DB, exports domain.ExportStore, signer domain.Ch
 		GetSettings:     query.NewGetSettings(store),
 		UpdateSettings: command.NewUpdateSettings(command.UpdateSettingsDeps{
 			UnitOfWork: store, Settings: store, Entries: store, Record: newRecordEntry(store, clk), Clock: clk,
+			Extension: settingsGate,
 		}),
 	}, logger)
 }
@@ -60,51 +61,60 @@ func newRecordEntry(store *auditpg.Store, clk clock.Clock) *command.RecordEntry 
 	})
 }
 
-// NewIngestConsumer reads the facts of the products into the change chain; the inbox records each event in the same
-// transaction as its entry, so a redelivered event adds nothing (ADR 23 section 1).
-func NewIngestConsumer(db *pgstore.DB, cfg Config, logger *slog.Logger) (*consumer.Consumer, error) {
+// NewIngestConsumer reads the facts of the services into the change chain; the inbox records each event in the same
+// transaction as its entry, so a redelivered event adds nothing (ADR 23 section 1). An event from when the tenant had
+// the trail off opens no transaction (ADR 41 section 4).
+func NewIngestConsumer(db *pgstore.DB, cfg Config, source TenantSource, logger *slog.Logger) (*consumer.Consumer, error) {
 	store := auditpg.NewStore(db)
 	clk := clock.System()
-	ingest := command.NewIngestFact(command.IngestFactDeps{UnitOfWork: store, Entries: store, Record: newRecordEntry(store, clk)})
+	ingest := command.NewIngestFact(command.IngestFactDeps{UnitOfWork: store, Entries: store, Record: newRecordEntry(store, clk), Captures: source.Trail})
 	return consumer.New(consumer.Config{
-		Name:    eventsapi.ConsumerName + cfg.KafkaGroupSuffix,
-		Brokers: cfg.KafkaBrokers,
-		Topics:  cfg.ListTopics(),
-		Tenants: tenancy.IDResolver{},
-		Logger:  logger,
+		Name:      eventsapi.ConsumerName + cfg.KafkaGroupSuffix,
+		Brokers:   cfg.KafkaBrokers,
+		Topics:    cfg.ListTopics(),
+		Tenants:   tenancy.IDResolver{},
+		Admit:     source.Trail.AdmitsFact,
+		Extension: tenants.Extension,
+		WaitReady: source.WaitLoaded,
+		Logger:    logger,
 	}, inbox.New(db), eventsapi.NewIngester(ingest, logger).HandleEvent)
 }
 
 // NewAccessConsumer reads the access records of kumi.access.v1 into the access chain (ADR 23 section 4).
-func NewAccessConsumer(db *pgstore.DB, cfg Config, logger *slog.Logger) (*eventsapi.AccessConsumer, error) {
+func NewAccessConsumer(db *pgstore.DB, cfg Config, source TenantSource, logger *slog.Logger) (*eventsapi.AccessConsumer, error) {
 	store := auditpg.NewStore(db)
 	clk := clock.System()
 	return eventsapi.NewAccessConsumer(eventsapi.AccessConfig{
-		Group:   domain.ConsumerAccess + cfg.KafkaGroupSuffix,
-		Brokers: cfg.KafkaBrokers,
-		Topic:   cfg.AccessTopic,
-		Logger:  logger,
+		Group:     domain.ConsumerAccess + cfg.KafkaGroupSuffix,
+		Brokers:   cfg.KafkaBrokers,
+		Topic:     cfg.AccessTopic,
+		Admit:     source.Trail.AdmitsAccess,
+		Extension: tenants.Extension,
+		WaitReady: source.WaitLoaded,
+		Logger:    logger,
 	}, inbox.New(db), command.NewIngestAccess(newRecordEntry(store, clk), clk))
 }
 
-func addWorkers(a *app.App, cfg Config, tenants *tenantregistry.Registry, deps dependencies, workers Workers) (func(), error) {
+// addWorkers keeps the relay after the jobs in the list of loops: the pass of a tenant with the trail off runs them in
+// order, and the checkpoint it signs leaves in the same pass.
+func addWorkers(a *app.App, cfg Config, source TenantSource, deps dependencies, workers Workers) (func(), error) {
 	closeAll := func() {}
 	logger := a.Logger()
 	if workers.Ingest {
-		ingest, err := NewIngestConsumer(deps.api, cfg, logger)
+		ingest, err := NewIngestConsumer(deps.api, cfg, source, logger)
 		if err != nil {
 			return closeAll, err
 		}
 		a.AddWorker(ingest)
 	}
 	if workers.Access {
-		access, err := NewAccessConsumer(deps.api, cfg, logger)
+		access, err := NewAccessConsumer(deps.api, cfg, source, logger)
 		if err != nil {
 			return closeAll, err
 		}
 		a.AddWorker(access)
 	}
-	var loops []TenantLoop
+	loops := buildJobLoops(cfg, deps, workers, logger)
 	if workers.Relay {
 		producer, err := newProducer(cfg)
 		if err != nil {
@@ -113,12 +123,14 @@ func addWorkers(a *app.App, cfg Config, tenants *tenantregistry.Registry, deps d
 		closeAll = producer.Close
 		loops = append(loops, newRelayLoop(deps.jobs, producer, cfg, logger))
 	}
-	loops = append(loops, buildJobLoops(cfg, deps, workers, logger)...)
 	if workers.Retention {
 		loops = append(loops, buildRetentionLoops(a, cfg, deps, logger)...)
 	}
 	if len(loops) > 0 {
-		a.AddWorker(newTenantSupervisor(tenants, loops, cfg.TenantScanInterval, logger))
+		a.AddWorker(newTenantSupervisor(supervisorConfig{
+			Tenants: source.Registry, IsOn: source.Trail.IsOn, Loops: loops,
+			Scan: cfg.TenantScanInterval, IdleInterval: cfg.IdleInterval, Logger: logger,
+		}))
 	}
 	return closeAll, nil
 }

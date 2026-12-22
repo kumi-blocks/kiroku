@@ -33,7 +33,7 @@ type ExportPath struct {
 type listEntriesInput struct {
 	From       string `query:"from" format:"date-time" doc:"Entries recorded at or after"`
 	To         string `query:"to" format:"date-time" doc:"Entries recorded before"`
-	Source     string `query:"source" maxLength:"64" doc:"The product the entry came from: kura, kagi, kanri, nagare, kiroku"`
+	Source     string `query:"source" maxLength:"64" doc:"The service the entry came from: kura, kagi, kanri, nagare, kiroku"`
 	Kind       string `query:"kind" enum:"change,access" doc:"Only entries of this chain"`
 	Actor      string `query:"actor" maxLength:"255" doc:"Actor id: the sub of a user, the client_id of an app, the job of the system"`
 	Action     string `query:"action" maxLength:"255" doc:"Exact action, such as kura.transaction.created"`

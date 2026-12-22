@@ -27,6 +27,12 @@ type EntryRepository interface {
 	WriteOutbox(ctx context.Context, messages ...outbox.Message) error
 }
 
+// CapturePeriods knows since when the trail of a tenant records without a gap.
+type CapturePeriods interface {
+	// FindCaptureStart is the start of the period that at falls in; zero when the trail was never off.
+	FindCaptureStart(tenantID ids.UUID, at time.Time) time.Time
+}
+
 type EntryReader interface {
 	// ListEntries answers up to limit entries after the cursor in (recorded_at, chain, seq) order.
 	ListEntries(ctx context.Context, filter EntryFilter, after *EntryCursor, limit int) ([]Entry, error)

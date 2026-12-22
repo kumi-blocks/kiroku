@@ -12,6 +12,7 @@ import (
 
 	"github.com/kumi-blocks/libs/kumi-events/go/auditfact"
 	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 
 	"github.com/kumi-blocks/kiroku/internal/audit/domain"
 )
@@ -23,11 +24,12 @@ type IngestFactDeps struct {
 	UnitOfWork domain.UnitOfWork
 	Entries    domain.EntryRepository
 	Record     *RecordEntry
+	Captures   domain.CapturePeriods
 	// Random fills the salt of a new target state; crypto/rand when nil.
 	Random io.Reader
 }
 
-// IngestFact turns a fact from the products into a change entry (ADR 23 section 8): an audit fact keeps its own
+// IngestFact turns a fact from the services into a change entry (ADR 23 section 8): an audit fact keeps its own
 // action, result and details; a domain fact becomes the diff of its aggregate against the last state Kiroku saw.
 // The operator's name of an older producer never goes into the hashed details: it is the erasable label (ADR 27).
 type IngestFact struct {
@@ -116,6 +118,10 @@ func buildAuditDraft(name cloudevent.TypeName, in IngestFactInput) (domain.Draft
 }
 
 func (uc *IngestFact) buildDomainDraft(ctx context.Context, name cloudevent.TypeName, in IngestFactInput) (domain.Draft, error) {
+	tenant, err := tenancy.Require(ctx)
+	if err != nil {
+		return domain.Draft{}, err
+	}
 	key := domain.TargetKey{Source: name.Product, Type: name.Aggregate, ID: in.Event.Subject}
 	details := map[string]any{"version": in.Event.AggregateVersion, "changes": map[string]any{}, "baseline": true}
 	if key.ID != "" {
@@ -123,6 +129,7 @@ func (uc *IngestFact) buildDomainDraft(ctx context.Context, name cloudevent.Type
 		if err != nil {
 			return domain.Draft{}, err
 		}
+		prev = domain.DropStale(prev, uc.deps.Captures.FindCaptureStart(tenant.ID, in.Event.Time))
 		outcome, err := domain.ApplyFact(prev, key, in.Event.AggregateVersion, in.Event.Data, uc.newSalt)
 		if err != nil {
 			return domain.Draft{}, err

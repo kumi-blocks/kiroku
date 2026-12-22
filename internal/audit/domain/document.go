@@ -83,7 +83,7 @@ func BuildEntryMessage(e Entry, headers map[string]string) (outbox.Message, erro
 	}, nil
 }
 
-// SettingsPayload is the value of kiroku.settings.updated.v1, the read policy the products follow.
+// SettingsPayload is the value of kiroku.settings.updated.v1, the read policy the services follow.
 type SettingsPayload struct {
 	TenantID    string `json:"tenant_id"`
 	AccessReads string `json:"access_reads"`

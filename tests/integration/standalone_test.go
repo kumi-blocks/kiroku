@@ -26,25 +26,21 @@ func TestBYOCInstallWithOneTenantFile(t *testing.T) {
 	if err := migrateBase(context.Background(), base); err != nil {
 		t.Fatal(err)
 	}
-	solo := tenanttest.NewFixture("kiroku", 1)
+	solo := tenanttest.NewExtensionFixture("kiroku", 1)
 	tenantsFile := filepath.Join(t.TempDir(), "tenants.json")
 	if err := solo.WriteFile(tenantsFile); err != nil {
 		t.Fatal(err)
 	}
 	cfg := bootstrap.Config{Registry: registry.Config{Feed: registry.FeedFile, File: tenantsFile}}
-	reg, _, err := bootstrap.BuildTenantRegistry(cfg, slog.New(slog.DiscardHandler))
+	source, _, err := bootstrap.BuildTenantSource(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	tenant := solo.Tenants[0]
-	if listed := reg.ListTenants(); len(listed) != 1 || listed[0].ID != tenant.ID {
+	if listed := source.Registry.ListTenants(); len(listed) != 1 || listed[0].ID != tenant.ID {
 		t.Fatalf("registry = %+v, want the one tenant of the file", listed)
 	}
-	gate, err := bootstrap.NewTenantGate(reg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	k := startKiroku(t, options{base: base, resolver: gate})
+	k := startKiroku(t, options{base: base, source: &source})
 
 	publish(t, tenant, "/kura", newKuraFact("kura.transaction.created.v1", "transaction", "tx-byoc", 1, `{"id":"tx-byoc","status":"posted"}`))
 	entries := k.waitForEntries(tenant, "", 1)

@@ -34,19 +34,19 @@ const (
 
 var auditTracer = otel.Tracer("github.com/kumi-blocks/kiroku/internal/audit/httpapi")
 
-const apiDescription = "The audit trail of Kiroku: who did what in every Kumi product, per tenant, append only and chained by hash.\n\n" +
+const apiDescription = "The audit trail of Kiroku: who did what in every Kumi service, per tenant, append only and chained by hash.\n\n" +
 	"## Tenant\n" +
 	"The tenant comes only from the `tid` claim of the access token. It never appears in the path, the body or a header. " +
 	"The scope of each operation is in its `security` requirement (`bearerAuth`).\n\n" +
 	"## Entries and chains\n" +
-	"Every entry belongs to one of the tenant's two chains: `change` (the facts of the products, successful or denied) and " +
+	"Every entry belongs to one of the tenant's two chains: `change` (the facts of the services, successful or denied) and " +
 	"`access` (denied requests and, by the read policy, successful reads). Each chain numbers its entries with `seq`, without " +
 	"gaps, in the order they were recorded. `integrity.record_hash` is " +
 	"`SHA-256(\"kiroku.v1\\n\" ‖ prev_hash ‖ \"\\n\" ‖ canonical JSON ‖ \"\\n\" ‖ data_hash)` in hex, where the canonical JSON has " +
 	"the sorted keys `tenant_id`, `chain`, `seq`, `event_id`, `source`, `kind`, `action`, `target_type`, `target_id`, `actor_id`, " +
 	"`actor_type`, `result`, `error_code`, `client_ip`, `trace_id`, `occurred_at`, `recorded_at` (RFC 3339, UTC, nine fraction " +
 	"digits) and `details`. The `prev_hash` of the first entry is 64 zeros. `actor.label` is the current display name of the actor (never an email): it is not hashed and can be erased.\n\n" +
-	"Of a product's resource, `details.changes` keeps before and after of the fields that are not personal and only " +
+	"Of a service's resource, `details.changes` keeps before and after of the fields that are not personal and only " +
 	"`{\"personal\": true}` for a personal field that changed. The first fact of a resource is a baseline (`details.baseline`).\n\n" +
 	"## Verify and checkpoints\n" +
 	"`POST /kiroku/v1/verify` recomputes every hash of a range and answers the first broken `seq` with the reason " +
@@ -56,6 +56,11 @@ const apiDescription = "The audit trail of Kiroku: who did what in every Kumi pr
 	"Changes stay `change_hot_days` (395 by default) in the hot trail and `archive_years` in monthly archives under object " +
 	"lock; accesses stay `access_hot_days` (90). After a purge the chain goes on: the first hot entry links to the last hash " +
 	"of the archived month before it. An export (`csv` or `ndjson`) is written in the background and kept 7 days.\n\n" +
+	"## Turning the trail off\n" +
+	"Kiroku is an extension the customer turns on and off in Kanri. While it is off, only what Kanri records and what a Kumi " +
+	"operator does to the tenant enter the trail; the rest of that period is never recovered. What is already recorded stays " +
+	"open to read, verify and export, under the same retention, and an export can take up to an hour. Changing the settings " +
+	"answers `403` `KUMI-0018`. The first fact of a resource after the trail is back on is a baseline.\n\n" +
 	"## Errors\n" +
 	"All errors are `application/problem+json` (RFC 9457). Decide by `code`, never by `title` or `detail`. Each operation " +
 	"lists the codes it can return in `x-kumi-error-codes`."
@@ -84,7 +89,7 @@ func NewAuditRoutes(useCases UseCases, logger *slog.Logger) *AuditRoutes {
 }
 
 // NewConfig turns off the docs, spec and schema routes of huma (kumi-openapi apidocs serves them) and the $schema
-// link in bodies. The routes keep the product prefix, so the server is the edge host alone (ADR 12).
+// link in bodies. The routes keep the /kiroku prefix, so the server is the edge host alone (ADR 12).
 func NewConfig() huma.Config {
 	config := huma.DefaultConfig("Kumi Audit API", "1.0.0")
 	config.Info.Description = apiDescription
@@ -108,10 +113,10 @@ func NewConfig() huma.Config {
 	return config
 }
 
-// ListChain is what every route can answer: the kumi-auth and runtime chain plus KUMI-0003, which kumi-tenancy
-// answers when the tenant did not contract Kiroku.
+// ListChain is what every route can answer: the kumi-auth, kumi-tenancy and runtime chain. KUMI-0018 is not in it: only
+// the change of settings asks for the extension on (ADR 41 section 4).
 func ListChain() []errs.Definition {
-	return append(apierr.DefaultChain(), errs.ModuleNotContracted)
+	return apierr.DefaultChain()
 }
 
 // NewAPI registers every operation on mux.
@@ -141,15 +146,17 @@ func (h *AuditRoutes) Register(api huma.API) {
 	register(api, h, defineQuery("listCheckpointKeys", "/checkpoints/keys", "The public keys that verify the checkpoints", "integrity", scopeAuditVerify), h.listCheckpointKeys)
 	register(api, h, defineCommand(http.MethodPost, "createExport", "/exports", "Export the entries a filter selects", "exports", scopeExportsWrite,
 		"Answers at once with a `pending` export; poll `GET /kiroku/v1/exports/{export_id}` until it is `ready`. The file is kept 7 days. "+
+			"With the trail off it can take up to an hour. "+
 			"An installation without object storage answers `409` `KIROKU-0004`.", http.StatusAccepted, errcodes.ExportsUnavailable), h.createExport)
 	register(api, h, defineQuery("getExport", "/exports/{export_id}", "Get the state of an export", "exports", scopeAuditRead, errs.NotFound), h.getExport)
 	registerContent(api, h, sensitive(defineQuery("getExportContent", "/exports/{export_id}/content", "Download an export", "exports", scopeAuditRead,
 		errs.NotFound, errcodes.ExportNotReady, errcodes.ExportExpired, errcodes.ExportsUnavailable)))
 	register(api, h, defineQuery("getSettings", "/settings", "Get the audit settings of the tenant", "settings", scopeAuditRead), h.getSettings)
 	register(api, h, defineCommand(http.MethodPut, "updateSettings", "/settings", "Change the audit settings of the tenant", "settings", scopeSettingsWrite,
-		"Only the fields sent change. The read policy reaches every product in seconds through `kiroku.settings.v1`; the change "+
+		"Only the fields sent change. The read policy reaches every service in seconds through `kiroku.settings.v1`; the change "+
 			"itself is an entry of the tenant's trail with before and after. Retention has floors: `change_hot_days` at least 30, "+
-			"`access_hot_days` from 1 to 395, `archive_years` from 1 to 10.", http.StatusOK, errcodes.InvalidSettings), h.updateSettings)
+			"`access_hot_days` from 1 to 395, `archive_years` from 1 to 10. With the trail off it answers `403` `KUMI-0018`.", http.StatusOK,
+		errcodes.InvalidSettings, errs.ExtensionDisabled), h.updateSettings)
 }
 
 func defineQuery(id, path, summary, tag, scope string, declared ...errs.Definition) huma.Operation {

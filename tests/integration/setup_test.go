@@ -80,7 +80,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 	if err = postgresServer.Exec(ctx, "CREATE ROLE "+jobsUser+" LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '"+jobsPassword+"'"); err != nil {
 		return err
 	}
-	tenants = tenanttest.NewFixture("kiroku", 0)
+	tenants = tenanttest.NewExtensionFixture("kiroku", 0)
 	db, err := postgresServer.CreateDatabase(ctx, "kiroku")
 	if err != nil {
 		return err
@@ -92,7 +92,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 	return migrateBase(ctx, baseSchema)
 }
 
-// migrateBase migrates the product's schema under base, as migrate up does.
+// migrateBase migrates Kiroku's schema under base, as migrate up does.
 func migrateBase(ctx context.Context, base string) error {
 	migrator, err := newMigrator(pgtest.AppRole, jobsUser, base)
 	if err != nil {
@@ -120,7 +120,7 @@ func buildJobsURL(appURL string) (string, error) {
 	return parsed.String(), nil
 }
 
-// newTenant registers a new active tenant with kiroku: every tenant shares the product's schema.
+// newTenant registers a new active tenant with the trail on: every tenant shares the schema.
 func newTenant() tenancy.Tenant {
 	return tenants.AddTenant(tenanttest.NewTenant())
 }

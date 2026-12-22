@@ -20,10 +20,10 @@ import (
 	"github.com/kumi-blocks/kiroku/internal/audit/httpapi"
 )
 
-// TestReadPolicyReachesTheProducts changes access_reads with PUT /settings: the relay publishes it on the compacted
-// kiroku.settings.v1, the accessaudit watcher every product runs picks it up, and the recorder in front of the API
+// TestReadPolicyReachesTheServices changes access_reads with PUT /settings: the relay publishes it on the compacted
+// kiroku.settings.v1, the accessaudit watcher every service runs picks it up, and the recorder in front of the API
 // follows it. The change itself is an entry with before and after.
-func TestReadPolicyReachesTheProducts(t *testing.T) {
+func TestReadPolicyReachesTheServices(t *testing.T) {
 	watcher, err := accessaudit.NewWatcher(accessaudit.WatcherConfig{
 		Brokers: broker.Seeds, Topic: accessaudit.SettingsTopic, DefaultReads: accessaudit.ReadsSensitive, Logger: slog.New(slog.DiscardHandler),
 	})

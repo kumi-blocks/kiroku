@@ -14,6 +14,6 @@ var (
 func ListCatalog() []errs.Definition {
 	return []errs.Definition{
 		InvalidSettings, ExportNotReady, ExportExpired, ExportsUnavailable,
-		errs.NotFound, errs.InvalidCursor,
+		errs.NotFound, errs.InvalidCursor, errs.ExtensionDisabled,
 	}
 }
