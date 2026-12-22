@@ -1,3 +1,9 @@
+# This file
+
+Only commands, code conventions and traps that the code does not show. What the product does, and why, goes in
+`docs/domain-rules.md` or in an ADR, never here. Read `docs/domain-rules.md` before changing behavior. A new line here
+must name something an agent would get wrong without it.
+
 # Commands
 
 - Build and unit tests: `make build`, `make test`. One test: `go test ./internal/audit/domain -run TestName`.
@@ -11,7 +17,7 @@
 - The contract is code-first with huma in `internal/audit/httpapi`. Run `make openapi` after any route change and commit the YAML. Never edit it by hand.
 - Scopes are declared in `internal/audit/httpapi/scopes.go` (`x-kumi-scopes`, ADR 32). Every route needs exactly one declared scope. Each has its `callers` and `tenant` (ADR 42). `kumi-auth` decides who calls: never compare the tenant, the client or the amr of a token in a handler (`TestOnlyKumiAuthTellsCallersApart`). A change that widens the matrix needs a reason in the commit.
 - Error codes are `KIROKU-*` in `internal/errcodes`, on top of the `kumi-core/errs` catalog.
-- The hash input format (`kiroku.v1`, canonical JSON in the RFC 8785 style, RFC 3339 UTC dates with nine digits) is a stored contract. Changing it breaks verification of every existing chain.
+- Never change the hash input format (`kiroku.v1`): every existing chain would stop verifying.
 - Migrations go through squawk. A `-- squawk-ignore` needs a `-- reason: ...` line right above it.
 
 # Gotchas
@@ -25,10 +31,8 @@
 - `make api-lint` includes `mk/api.mk` from `../tools/kumi-apitools`, or clones the tools repo into `~/.cache/kumi/tools` on first use.
 - `config/local.env` binds `:8160`, the same port as Mado's local profile, and both use `ADMIN_ADDR=:8161`.
 
-# Boundaries
+# Code rules
 
-- Kiroku is an extension the customer turns on and off, not a product (ADR 41).
-- Kiroku records what the services publish. It does not decide what is audited. A missing fact is fixed in the service's outbox, not inferred here.
-- The tenant of an ingested fact comes from the event envelope, not from the registry gate. Facts written before a suspension still enter the trail. Whether the trail was on is decided by `ce_time`, never by the time of reading, in `internal/audit/adapters/tenants`; Kanri facts and operator acts always enter.
-- A new per-tenant loop goes in the supervisor's list, so it also runs in the hourly pass of a tenant with the trail off. Loops ask `Trail.IsOn`; `Admits` with the current time would open the loops of every tenant when the registry is stale.
-- The public events are `kiroku.entry.v1`, written by the outbox in the ingestion transaction, and `kiroku.checkpoint.signed.v1` on `kiroku.checkpoint.v1`.
+- A missing fact is fixed in the outbox of the service that publishes it, not inferred here.
+- Take the tenant of an ingested fact from the event envelope, not from the registry gate.
+- A new per-tenant loop goes in the supervisor's list and asks `Trail.IsOn`, never `Admits` with the current time.
