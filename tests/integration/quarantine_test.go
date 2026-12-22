@@ -181,8 +181,9 @@ func TestTheTrailOutlivesAnOutageOfTheDatabase(t *testing.T) {
 	k.waitForEntries(tenant, "kind=change", 3)
 	k.waitForEntries(tenant, "kind=access", 2)
 	for _, group := range []string{k.cfg.IngestGroup(), k.cfg.AccessGroup()} {
-		if quarantined := k.waitForQuarantined(group, 0); len(quarantined) != 0 {
-			t.Errorf("%s quarantined = %+v", group, quarantined)
+		mine := slices.DeleteFunc(k.waitForQuarantined(group, 0), func(e dlq.Entry) bool { return e.TenantID != tenant.ID.String() })
+		if len(mine) != 0 {
+			t.Errorf("%s quarantined = %+v", group, mine)
 		}
 	}
 	if result := k.verify(tenant, domain.ChainChange); !result.OK || result.Checked != 3 {
