@@ -357,7 +357,9 @@ func (h *AuditRoutes) updateSettings(ctx context.Context, in *updateSettingsInpu
 		}
 	}
 	actor, _ := auth.ReadEventActor(ctx)
-	s, err := h.useCases.UpdateSettings.Execute(ctx, command.UpdateSettingsInput{Change: change, Actor: domain.Actor{ID: actor.ID, Type: actor.Type, Label: auth.ReadActorLabel(ctx)}})
+	s, err := h.useCases.UpdateSettings.Execute(ctx, command.UpdateSettingsInput{
+		Change: change, Actor: domain.Actor{ID: actor.ID, Type: actor.Type, Label: auth.ReadActorLabel(ctx)}, ClientIP: auth.ReadClientIP(ctx),
+	})
 	if err != nil {
 		return nil, err
 	}

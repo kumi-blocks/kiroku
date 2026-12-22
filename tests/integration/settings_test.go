@@ -97,7 +97,7 @@ func checkSettingsEntries(t *testing.T, k *kiroku, tenant tenancy.Tenant) {
 	if got := marshalJSON(t, first.Details["changes"]); got != `{"access_reads":{"after":"none","before":"sensitive"}}` {
 		t.Fatalf("settings changes = %s", got)
 	}
-	if first.Source != domain.SourceKiroku || first.Actor.ID != "authtest-user" || first.Actor.Label != testActorName {
+	if first.Source != domain.SourceKiroku || first.Actor.ID != "authtest-user" || first.Actor.Label != testActorName || first.ClientIP != requestIP {
 		t.Fatalf("settings entry = %+v", first)
 	}
 }

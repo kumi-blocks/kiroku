@@ -49,6 +49,8 @@ const (
 	waitTimeout = 30 * time.Second
 
 	testActorName = "Bia Lima"
+	// requestIP is the address httptest gives to every request.
+	requestIP = "192.0.2.1"
 )
 
 var allScopes = []string{"kiroku:audit:read", "kiroku:audit:verify", "kiroku:exports:write", "kiroku:settings:write"}

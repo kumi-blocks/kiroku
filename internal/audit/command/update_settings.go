@@ -22,8 +22,9 @@ type UpdateSettingsDeps struct {
 }
 
 type UpdateSettingsInput struct {
-	Change domain.SettingsChange
-	Actor  domain.Actor
+	Change   domain.SettingsChange
+	Actor    domain.Actor
+	ClientIP string
 }
 
 // UpdateSettings saves the next version of the tenant's settings, publishes the read policy on the compacted
@@ -65,7 +66,7 @@ func (uc *UpdateSettings) Execute(ctx context.Context, in UpdateSettingsInput) (
 		if err = uc.deps.Entries.WriteOutbox(ctx, msg); err != nil {
 			return err
 		}
-		if _, err = uc.deps.Record.appendEntry(ctx, buildSettingsDraft(current, next, in.Actor, msg.Payload)); err != nil {
+		if _, err = uc.deps.Record.appendEntry(ctx, buildSettingsDraft(current, next, in, msg.Payload)); err != nil {
 			return err
 		}
 		saved = next
@@ -83,7 +84,7 @@ func (uc *UpdateSettings) requireExtensionOn(ctx context.Context) error {
 	return err
 }
 
-func buildSettingsDraft(before, after domain.Settings, actor domain.Actor, payload []byte) domain.Draft {
+func buildSettingsDraft(before, after domain.Settings, in UpdateSettingsInput, payload []byte) domain.Draft {
 	return domain.Draft{
 		EventID:    ids.NewV7(),
 		Source:     domain.SourceKiroku,
@@ -91,7 +92,8 @@ func buildSettingsDraft(before, after domain.Settings, actor domain.Actor, paylo
 		Action:     "kiroku.settings.updated",
 		TargetType: "settings",
 		TargetID:   after.TenantID.String(),
-		Actor:      actor,
+		Actor:      in.Actor,
+		ClientIP:   in.ClientIP,
 		Result:     domain.ResultSuccess,
 		OccurredAt: after.UpdatedAt,
 		Details:    map[string]any{"changes": domain.DescribeChanges(before, after), "version": after.Version},
