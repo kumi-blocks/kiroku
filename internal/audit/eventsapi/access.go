@@ -25,6 +25,9 @@ const (
 	maxPollRecords  = 100
 	commitTimeout   = 10 * time.Second
 	deliveryTimeout = 10 * time.Second
+
+	initialBackoff = 200 * time.Millisecond
+	maxBackoff     = 10 * time.Second
 )
 
 type AccessConfig struct {
@@ -166,7 +169,11 @@ func (c *AccessConsumer) recordAccess(ctx context.Context, item AccessItem) (int
 			_, err := c.ingest.Execute(ctx, item.Record)
 			return err
 		})
-		if err == nil || command.IsRefused(err) || attempt >= consumer.DefaultMaxAttempts {
+		if err == nil || ctx.Err() != nil {
+			return attempt, err
+		}
+		consumer.CountFailure(ctx, c.cfg.Group)
+		if command.IsRefused(err) || attempt >= consumer.DefaultMaxAttempts {
 			return attempt, err
 		}
 		c.logger.WarnContext(ctx, "access record not recorded, retrying", "access_id", accessID.String(), "tenant_id", tenantID.String(), "attempt", attempt, "error", err)
@@ -202,5 +209,16 @@ func (c *AccessConsumer) commit(ctx context.Context, records []*kgo.Record) {
 	defer cancel()
 	if err := c.client.CommitRecords(commitCtx, records...); err != nil {
 		c.logger.WarnContext(ctx, "offset commit failed", "records", len(records), "error", err)
+	}
+}
+
+func wait(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }

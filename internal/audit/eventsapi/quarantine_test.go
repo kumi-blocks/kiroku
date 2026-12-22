@@ -79,7 +79,7 @@ func (q *quarantineTest) runAccesses(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(q.logs, nil))
 	c, err := NewAccessConsumer(AccessConfig{
 		Group: q.group, Brokers: q.seeds, Admit: q.trail.AdmitsAccess, Extension: tenants.Extension, WaitReady: returnReady, Logger: logger,
-	}, NewPatientDeduper(q.inbox, isDatabaseDown, logger), command.NewIngestAccess(newMemoryRecorder(q.store, clk), clk))
+	}, consumer.NewPatientDeduper(q.inbox, isDatabaseDown, logger), command.NewIngestAccess(newMemoryRecorder(q.store, clk), clk))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func (l *deadLetterLog) ProduceSync(_ context.Context, records ...*kgo.Record) k
 func newOfflineConsumer(t *testing.T, p *offPeriod, out *deadLetterLog, logger *slog.Logger) *AccessConsumer {
 	t.Helper()
 	c := newTestAccessConsumer(t, p, returnReady)
-	c.deduper = NewPatientDeduper(p.inbox, isDatabaseDown, logger)
+	c.deduper = consumer.NewPatientDeduper(p.inbox, isDatabaseDown, logger)
 	c.deadLetters = consumer.NewDeadLetterWriter(domain.ConsumerAccess, out, logger)
 	return c
 }
@@ -264,7 +264,7 @@ func TestAFactTheDatabaseRefusesIsTriedOnce(t *testing.T) {
 	}
 	c, err := consumer.New(consumer.Config{
 		Name: q.group, Brokers: q.seeds, Topics: []string{"kura.holder.v1"}, Tenants: tenancy.IDResolver{}, Logger: slog.New(slog.DiscardHandler),
-	}, NewPatientDeduper(p.inbox, isDatabaseDown, slog.New(slog.DiscardHandler)), p.ingester.HandleEvent)
+	}, consumer.NewPatientDeduper(p.inbox, isDatabaseDown, slog.New(slog.DiscardHandler)), p.ingester.HandleEvent)
 	if err != nil {
 		t.Fatal(err)
 	}

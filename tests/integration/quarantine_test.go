@@ -19,7 +19,9 @@ import (
 	"github.com/kumi-blocks/libs/kumi-events/go/auditfact"
 	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 	"github.com/kumi-blocks/libs/kumi-events/go/dlq"
+	"github.com/kumi-blocks/libs/kumi-events/go/inbox"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/outagetest"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
@@ -153,6 +155,41 @@ func TestAFactPostgresRefusesLeavesTheOthers(t *testing.T) {
 	}
 }
 
+// TestTheTrailOutlivesAnOutageOfTheDatabase cuts the database for longer than the tries of an unknown error take.
+func TestTheTrailOutlivesAnOutageOfTheDatabase(t *testing.T) {
+	const outage = 8 * time.Second
+	proxy, proxiedURL := outagetest.StartForURL(t, appURL)
+	k := startKiroku(t, options{databaseURL: proxiedURL})
+	tenant := newTenant()
+	publish(t, tenant, "/kura", newKuraFact("kura.transaction.created.v1", "transaction", "tx", 1, `{"id":"tx","status":"pending"}`))
+	k.waitForEntries(tenant, "kind=change", 1)
+	k.accesses.takeRecords(tenant)
+	for range 2 {
+		if resp := k.callWith(tenant, http.MethodGet, "/kiroku/v1/entries/any", nil, "kiroku:other:read"); resp.status != http.StatusForbidden {
+			t.Fatalf("status = %d", resp.status)
+		}
+	}
+
+	proxy.Cut()
+	publish(t, tenant, "/kura",
+		newKuraFact("kura.transaction.created.v1", "transaction", "tx", 2, `{"id":"tx","status":"posted"}`),
+		newKuraFact("kura.transaction.created.v1", "transaction", "tx", 3, `{"id":"tx","status":"reversed"}`))
+	shipAccesses(t, k.accesses.takeRecords(tenant), newTraceID())
+	time.Sleep(outage)
+	proxy.Restore()
+
+	k.waitForEntries(tenant, "kind=change", 3)
+	k.waitForEntries(tenant, "kind=access", 2)
+	for _, group := range []string{k.cfg.IngestGroup(), k.cfg.AccessGroup()} {
+		if quarantined := k.waitForQuarantined(group, 0); len(quarantined) != 0 {
+			t.Errorf("%s quarantined = %+v", group, quarantined)
+		}
+	}
+	if result := k.verify(tenant, domain.ChainChange); !result.OK || result.Checked != 3 {
+		t.Fatalf("verify = %+v", result)
+	}
+}
+
 // TestAReplayedFactIsRecorded has the table refuse one fact until an operator replays it from the quarantine, as after
 // the fix of a constraint.
 func TestAReplayedFactIsRecorded(t *testing.T) {
@@ -237,7 +274,7 @@ func TestPostgresSaysWhatItRefuses(t *testing.T) {
 			}
 			tc.change(&entry)
 			err = auditpg.NewStore(k.db).InsertEntry(ctx, entry)
-			if err == nil || errors.Is(err, domain.ErrUnstorable) != tc.unstorable || auditpg.IsPassing(err) == tc.unstorable {
+			if err == nil || errors.Is(err, domain.ErrUnstorable) != tc.unstorable || inbox.IsPassing(err) == tc.unstorable {
 				t.Fatalf("err = %v", err)
 			}
 		})

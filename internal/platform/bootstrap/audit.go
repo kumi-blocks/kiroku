@@ -62,7 +62,7 @@ func newRecordEntry(store *auditpg.Store, clk clock.Clock) *command.RecordEntry 
 }
 
 func newDeduper(db *pgstore.DB, logger *slog.Logger) consumer.Deduper {
-	return eventsapi.NewPatientDeduper(inbox.New(db), auditpg.IsPassing, logger)
+	return consumer.NewPatientDeduper(inbox.New(db), inbox.IsPassing, logger)
 }
 
 // NewIngestConsumer reads the facts of the services into the change chain; the inbox records each event in the same

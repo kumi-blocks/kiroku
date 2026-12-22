@@ -70,6 +70,9 @@ type kiroku struct {
 }
 
 type options struct {
+	// databaseURL is how the API and the consumers reach the database, by default appURL.
+	databaseURL string
+
 	base    string
 	source  *bootstrap.TenantSource
 	exports domain.ExportStore
@@ -83,6 +86,9 @@ func startKiroku(t *testing.T, opts options) *kiroku {
 	t.Helper()
 	if opts.base == "" {
 		opts.base = baseSchema
+	}
+	if opts.databaseURL == "" {
+		opts.databaseURL = appURL
 	}
 	if opts.source == nil {
 		opts.source = &bootstrap.TenantSource{
@@ -107,7 +113,7 @@ func startKiroku(t *testing.T, opts options) *kiroku {
 	queries := &queryCounter{}
 	k := &kiroku{
 		t: t, cfg: cfg, base: opts.base, source: *opts.source, queries: queries,
-		db: openDB(t, appURL, opts.base, queries), jobs: openDB(t, jobsURL, opts.base),
+		db: openDB(t, opts.databaseURL, opts.base, queries), jobs: openDB(t, jobsURL, opts.base),
 		exports: opts.exports, signer: opts.signer, recorder: apierr.NewRecorder(), accesses: &accessLog{},
 	}
 	k.router = k.recorder.Wrap(k.newRouter(opts.reads))

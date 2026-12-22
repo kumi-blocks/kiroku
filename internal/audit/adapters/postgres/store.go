@@ -68,7 +68,7 @@ func (s *Store) runOperation(ctx context.Context, operation string, fn func(ctx 
 	} else {
 		err = s.db.InTx(ctx, fn, opts...)
 	}
-	if isUnstorable(err) {
+	if inbox.IsUnstorable(err) {
 		err = fmt.Errorf("%w: %w", domain.ErrUnstorable, err)
 	}
 	if err != nil {
