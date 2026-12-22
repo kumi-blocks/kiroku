@@ -10,14 +10,17 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-events/go/auditfact"
+	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 	"github.com/kumi-blocks/libs/kumi-events/go/dlq"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	auditpg "github.com/kumi-blocks/kiroku/internal/audit/adapters/postgres"
@@ -147,6 +150,63 @@ func TestAFactPostgresRefusesLeavesTheOthers(t *testing.T) {
 	}
 	if result := k.verify(tenant, domain.ChainChange); !result.OK || result.Checked != 3 {
 		t.Fatalf("verify = %+v", result)
+	}
+}
+
+// TestAReplayedFactIsRecorded has the table refuse one fact until an operator replays it from the quarantine, as after
+// the fix of a constraint.
+func TestAReplayedFactIsRecorded(t *testing.T) {
+	k := startKiroku(t, options{})
+	tenant := newTenant()
+	execAdmin(t, "ALTER TABLE kiroku_kiroku.entries ADD CONSTRAINT replay_test CHECK (target_id <> 'replayed') NOT VALID")
+	t.Cleanup(func() { execAdmin(t, "ALTER TABLE kiroku_kiroku.entries DROP CONSTRAINT IF EXISTS replay_test") })
+	refused := newKuraFact("kura.transaction.created.v1", "transaction", "replayed", 1, `{"id":"replayed"}`)
+	publish(t, tenant, "/kura", refused, newKuraFact("kura.transaction.created.v1", "transaction", "tx", 1, `{"id":"tx"}`))
+	k.waitForEntries(tenant, "kind=change", 1)
+	k.waitForQuarantined(k.cfg.IngestGroup(), 1)
+
+	execAdmin(t, "ALTER TABLE kiroku_kiroku.entries DROP CONSTRAINT replay_test")
+	tool, err := dlq.New(broker.Seeds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tool.Close()
+	for range 2 {
+		if n, err := tool.Replay(context.Background(), k.cfg.IngestGroup(), refused.id.String()); err != nil || n != 1 {
+			t.Fatalf("replayed %d, %v", n, err)
+		}
+		if entries := k.waitForEntries(tenant, "kind=change", 2); len(entries) != 2 {
+			t.Fatalf("%d entries", len(entries))
+		}
+	}
+	if result := k.verify(tenant, domain.ChainChange); !result.OK || result.Checked != 2 {
+		t.Fatalf("verify = %+v", result)
+	}
+}
+
+// TestTheGroupTopicsHaveTheirRetention reads from the broker what Kiroku asked for at the start.
+func TestTheGroupTopicsHaveTheirRetention(t *testing.T) {
+	k := startKiroku(t, options{})
+	client, err := kgo.NewClient(kgo.SeedBrokers(broker.Seeds...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	day := 24 * time.Hour
+	for _, group := range []string{k.cfg.IngestGroup(), k.cfg.AccessGroup()} {
+		for name, retention := range map[string]time.Duration{consumer.BuildRetryTopic(group): 7 * day, consumer.BuildDeadLetterTopic(group): 30 * day} {
+			configs, err := kadm.NewClient(client).DescribeTopicConfigs(context.Background(), name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, c := range configs[0].Configs {
+				got[c.Key] = c.MaybeValue()
+			}
+			if want := strconv.FormatInt(retention.Milliseconds(), 10); configs[0].Err != nil || got["cleanup.policy"] != "delete" || got["retention.ms"] != want {
+				t.Errorf("%s: policy %q, retention %q, want delete and %s (%v)", name, got["cleanup.policy"], got["retention.ms"], want, configs[0].Err)
+			}
+		}
 	}
 }
 
