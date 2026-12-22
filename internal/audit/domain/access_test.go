@@ -9,7 +9,7 @@ import (
 func buildAccessRecord() AccessRecord {
 	return AccessRecord{Attributes: map[string]any{
 		AttrAuditMark: "access", AttrAccessID: "01990000-0000-7000-8000-0000000000aa", AttrProduct: "kura",
-		AttrTenantID: testTenant.String(), AttrSubject: "user-1", AttrClientID: "console", AttrRoute: "getAccount",
+		AttrTenantID: testTenant.String(), AttrSubject: "user-1", AttrClientID: "console", AttrCaller: "person", AttrRoute: "getAccount",
 		AttrMethod: "GET", AttrPath: "/kura/v1/accounts/1", AttrStatus: int64(200), AttrClientIP: "10.0.0.1",
 		AttrSensitive: true,
 	}, TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", Time: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
@@ -30,7 +30,7 @@ func TestBuildAccessDraft(t *testing.T) {
 
 func TestAccessActorAndResult(t *testing.T) {
 	r := buildAccessRecord()
-	r.Attributes[AttrSubject] = "console"
+	r.Attributes[AttrCaller] = "app"
 	r.Attributes[AttrStatus] = int64(403)
 	r.Attributes[AttrErrorCode] = "KUMI-0005"
 	d, err := BuildAccessDraft(r, time.Now())
@@ -40,9 +40,13 @@ func TestAccessActorAndResult(t *testing.T) {
 	if d.Actor != (Actor{ID: "console", Type: ActorApp}) || d.Result != ResultFailure || d.ErrorCode != "KUMI-0005" {
 		t.Fatalf("draft = %+v", d)
 	}
-	delete(r.Attributes, AttrSubject)
-	if d, _ = BuildAccessDraft(r, time.Now()); d.Actor.Type != ActorApp {
-		t.Fatalf("actor = %+v", d.Actor)
+	for caller, want := range map[string]Actor{
+		"operator": {ID: "user-1", Type: ActorUser}, "service:kanri": {ID: "console", Type: ActorApp}, "": {ID: "user-1"},
+	} {
+		r.Attributes[AttrCaller] = caller
+		if d, _ = BuildAccessDraft(r, time.Now()); d.Actor != want {
+			t.Errorf("caller %q: actor = %+v, want %+v", caller, d.Actor, want)
+		}
 	}
 }
 

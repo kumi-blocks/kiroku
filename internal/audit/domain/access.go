@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 )
 
@@ -16,6 +17,7 @@ const (
 	AttrTenantID  = "tid"
 	AttrSubject   = "sub"
 	AttrClientID  = "client_id"
+	AttrCaller    = "kumi.caller"
 	AttrTokenID   = "jti"
 	AttrRoute     = "route"
 	AttrMethod    = "http.method"
@@ -67,8 +69,8 @@ func (r AccessRecord) ReadIDs() (tenantID, accessID ids.UUID, err error) {
 	return tenantID, accessID, nil
 }
 
-// BuildAccessDraft is the access entry of a record: action <product>.<route>, success below 400, the actor from the
-// token (an app when it has no subject of its own), the requested path as the target, data_hash over the canonical JSON
+// BuildAccessDraft is the access entry of a record: action <product>.<route>, success below 400, the actor by the
+// kind of caller of the token, the requested path as the target, data_hash over the canonical JSON
 // of the attributes.
 func BuildAccessDraft(r AccessRecord, now time.Time) (Draft, error) {
 	_, accessID, err := r.ReadIDs()
@@ -113,7 +115,7 @@ func BuildAccessDraft(r AccessRecord, now time.Time) (Draft, error) {
 		Action:     product + "." + route,
 		TargetType: "route",
 		TargetID:   path,
-		Actor:      readAccessActor(r.readString(AttrSubject), r.readString(AttrClientID)),
+		Actor:      readAccessActor(auth.Caller(r.readString(AttrCaller)), r.readString(AttrSubject), r.readString(AttrClientID)),
 		Result:     result,
 		ErrorCode:  r.readString(AttrErrorCode),
 		ClientIP:   r.readString(AttrClientIP),
@@ -124,14 +126,16 @@ func BuildAccessDraft(r AccessRecord, now time.Time) (Draft, error) {
 	}, nil
 }
 
-func readAccessActor(sub, clientID string) Actor {
+// readAccessActor answers a person by the subject and an app or a service by the client. A record without the kind of
+// caller keeps the subject and no type.
+func readAccessActor(caller auth.Caller, sub, clientID string) Actor {
 	switch {
-	case sub == "" && clientID == "":
-		return Actor{}
-	case sub == "" || sub == clientID:
+	case caller.IsPerson():
+		return Actor{ID: sub, Type: ActorUser}
+	case caller != "":
 		return Actor{ID: clientID, Type: ActorApp}
 	default:
-		return Actor{ID: sub, Type: ActorUser}
+		return Actor{ID: sub}
 	}
 }
 

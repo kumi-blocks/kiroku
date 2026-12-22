@@ -112,7 +112,7 @@ func checkAccessEntry(t *testing.T, k *kiroku, tenant tenancy.Tenant) {
 	if access.Action != "kiroku.listEntries" || access.Result != domain.ResultSuccess || access.Target.Type != "route" {
 		t.Fatalf("access entry = %+v", access)
 	}
-	if access.Actor.ID != "authtest-user" || access.Actor.Type != domain.ActorUser || access.TraceID != traceID || access.Details["sensitive"] != true {
+	if access.Actor.ID != "authtest" || access.Actor.Type != domain.ActorApp || access.TraceID != traceID || access.Details["sensitive"] != true {
 		t.Fatalf("access entry = %+v", access)
 	}
 }
