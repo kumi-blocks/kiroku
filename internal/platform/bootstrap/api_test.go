@@ -60,11 +60,7 @@ func TestEveryRouteRefusesWhoItsScopeDoesNotTake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	undenied, err := authtest.FindUndeniedRoutes(newTestRouter(t, registry.New()), policy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, route := range undenied {
+	for _, route := range authtest.FindUndeniedRoutes(newTestRouter(t, registry.New()), policy) {
 		t.Error(route)
 	}
 }

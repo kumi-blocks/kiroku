@@ -159,8 +159,8 @@ github.com/klauspost/cpuid/v2 v2.4.2 h1:xRw7IZEsAgVCp6trS/DgWbTAqpixhmywgVgBjYGg
 github.com/klauspost/cpuid/v2 v2.4.2/go.mod h1:19jmZ9mjzoF//ddRSUsv0zfBTJWh3QJh9FNxZTMrGxU=
 github.com/klauspost/crc32 v1.3.0 h1:sSmTt3gUt81RP655XGZPElI0PelVTZ6YwCRnPSupoFM=
 github.com/klauspost/crc32 v1.3.0/go.mod h1:D7kQaZhnkX/Y0tstFGf8VUzv2UofNGqCjnC3zdHB0Hw=
-github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755 h1:swvyhMfGvKmc6qaxeeA4deApoU8NE8pA14yGPx9mwTc=
-github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755/go.mod h1:RojYIbW+iluiyCQTQly7wY4tZPpz2BGe7+dM3z7JJ+0=
+github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1.0.20261222221048-978c2d1568f1 h1:IBfGuYVfbzuPYepq4BbXyQz1Mc/rbAGE0WW2bUOvJqs=
+github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1.0.20261222221048-978c2d1568f1/go.mod h1:RojYIbW+iluiyCQTQly7wY4tZPpz2BGe7+dM3z7JJ+0=
 github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47 h1:rxbJKh0QRRck4hhygjAFO+En7THpbuKc9OwYEtOoI8g=
 github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47/go.mod h1:EMtsFnn41MhlnZ6QMo1aAhXIapzSMagT+YGAJbFvzxU=
 github.com/kumi-blocks/libs/kumi-events/go v0.1.0-snapshot.1.0.20261222181037-a706c77b0021 h1:sLD+zzvs7EGXLry3cFyv0qBD2Q/pDeBkOxpsBoiaN6M=
@@ -185,8 +185,8 @@ github.com/kumi-blocks/libs/kumi-store/go v0.1.0-snapshot.1.0.20261222180031-e3a
 github.com/kumi-blocks/libs/kumi-store/go v0.1.0-snapshot.1.0.20261222180031-e3a47d06cf8f/go.mod h1:vCKwyUTo9gqbrhh+P/6kp0zNGihZEA7qTw9+LCz01CM=
 github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47 h1:FSoy37hJrvsiAzCiVoUUmksMolrUP69RI8atO2ptZ60=
 github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47/go.mod h1:KImcT5e5V+VwiA2dVYkCKzk32v0aE/Nw85Uo6/UFhnI=
-github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1.0.20261222180501-82bf93009904 h1:OCfHB0Z98b32+H0jf73Ciw0Cn9vaaTUP/77J36OZQqs=
-github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1.0.20261222180501-82bf93009904/go.mod h1:HtLVPHAApA0QY2ZAgpq4eqrEgCNgaNRvUuL7bLsnYrg=
+github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1.0.20261222221048-281017974fd0 h1:i6fCCTLjc4Ejn8axgUi+4bhr4WGpmkTi/Y8/eXLiCLs=
+github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1.0.20261222221048-281017974fd0/go.mod h1:pfSdacYBAJdq7JKJWBdMPNxC8YCPJUujlmqb1wc1uik=
 github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e h1:Q6MvJtQK/iRcRtzAscm/zF23XxJlbECiGPyRicsX+Ak=
