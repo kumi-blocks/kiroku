@@ -1,15 +1,15 @@
 # platform-kiroku
 
-Binário do Kiroku, a trilha de auditoria do cliente: por tenant, só de inserção e encadeada por hash. Ele lê os fatos dos produtos (Kura, Kagi, Kanri, Nagare) e os registros de acesso que o Collector põe em `kumi.access.v1`, grava cada um como entrada de uma das duas cadeias do tenant (`change` e `access`), assina o topo de cada cadeia uma vez por dia, arquiva os meses fechados em object storage com object lock (pela `kumi-storage`, ADR 33) e serve a leitura, a verificação e as exportações. As decisões estão no ADR 23.
+Binário do Kiroku, a trilha de auditoria do cliente: por tenant, só de inserção e encadeada por hash. É uma extensão, não um produto: vem com qualquer produto e o cliente liga e desliga (ADR 41). Ele lê os fatos dos serviços (Kura, Kagi, Kanri, Nagare) e os registros de acesso que o Collector põe em `kumi.access.v1`, grava cada um como entrada de uma das duas cadeias do tenant (`change` e `access`), assina o topo de cada cadeia uma vez por dia, arquiva os meses fechados em object storage com object lock (pela `kumi-storage`, ADR 33) e serve a leitura, a verificação e as exportações. As decisões estão nos ADRs 23 e 41.
 
 ## Objetivo
 
 - Dar a cada tenant uma trilha de auditoria que ninguém altera: só inserção, cadeia de hash e checkpoint diário assinado.
-- Juntar numa trilha só as mudanças (`change`) e as leituras (`access`) feitas em qualquer produto.
+- Juntar numa trilha só as mudanças (`change`) e as leituras (`access`) feitas em qualquer serviço.
 - Guardar os meses fechados com object lock e servir leitura, verificação e exportação pela API.
 - Publicar em `kiroku.entry.v1` as entradas dos tipos que o tenant pôs em `stream_kinds`, para o SIEM dele assinar pelo Nagare.
 
-O Kiroku não decide o que é auditado: cada produto publica os seus fatos `<produto>.audit.recorded.v1` pelo próprio outbox. No BYOC ele roda sozinho, com `TENANCY_FEED=file` e sem Kanri nem Nagare (ADR 23, seção 14).
+O Kiroku não decide o que é auditado: cada serviço publica os seus fatos `<produto>.audit.recorded.v1` pelo próprio outbox. No BYOC ele roda com `TENANCY_FEED=file` e sem Kanri (ADR 23, seção 14): instalado é ligado, e ele não confere licença (ADR 39).
 
 | Deployment | `RUN_MODE` | O que roda |
 |---|---|---|
@@ -17,6 +17,22 @@ O Kiroku não decide o que é auditado: cada produto publica os seus fatos `<pro
 | `platform-kiroku-worker` | `worker`, `KIROKU_WORKERS=ingest,access,relay,checkpoint,archive,export,retention` | consumo dos fatos e dos acessos, relay do outbox, checkpoints, arquivo, exportações e retenção |
 
 `RUN_MODE=all` roda API e workers no mesmo processo (dev e BYOC pequeno).
+
+## Ligado e desligado
+
+O registro de tenants traz os períodos em que cada cliente manteve a extensão ligada (`extensions.kiroku.windows`), ou `always_on` onde não há chave: o tenant da plataforma, a conta de um cliente BYOC e uma instalação BYOC. Ligar e desligar valem 2 minutos depois do pedido.
+
+| Peça | Com a extensão desligada |
+|---|---|
+| Fatos | Vale o instante do evento (`ce_time`), não o da leitura: atraso e replay dão o mesmo resultado. O que é do intervalo só avança o offset, sem abrir transação |
+| Exceção | Os fatos do Kanri (`kanri.audit.recorded.v1`) e os atos de um operador da Kumi (cabeçalho `kumi_operator`) entram sempre |
+| Acessos (`kumi.access.v1`) | Descartados na chegada, sem exceção. O próprio Kiroku para de emitir os dele |
+| Loops por tenant | Nenhum. Uma passada na virada e outra a cada `KIROKU_IDLE_INTERVAL` assinam, arquivam, exportam, publicam o outbox e purgam |
+| API | Leitura, verificação e exportação abertas; uma exportação pode levar até uma hora. `PUT /kiroku/v1/settings` responde `403` `KUMI-0018` |
+
+- Tenant desconhecido, registro velho ou no formato antigo (sem o bloco `extensions`): o evento entra. O erro custa trabalho, não perda. Os dois consumidores esperam a primeira carga do registro antes de entrar no grupo.
+- O intervalo não se recupera. A cadeia não quebra: `seq` é dado na inserção. O primeiro fato de um recurso depois da volta é `baseline`, porque o último estado conhecido é de antes do período do evento.
+- Os descartados somam em `kumi.events.refused`, com `kumi.extension=kiroku`.
 
 ## Contrato
 
@@ -32,9 +48,9 @@ O contrato sai do código: as operações são registradas com huma em `internal
 | `GET /kiroku/v1/settings` | `kiroku:audit:read` |
 | `PUT /kiroku/v1/settings` | `kiroku:settings:write` |
 
-O bloco `x-kumi-scopes` na raiz do contrato (ADR 32) declara cada escopo com descrição, rótulo da página do console (`en` e `pt`) e marcas: `kiroku:exports:write` e `kiroku:settings:write` são `step_up` e entram no `tenant-admin` (a exceção da ADR 25 saiu, ADR 32 seção 2.4). Ele é a fonte do catálogo do Kagi e sai de `internal/audit/httpapi/scopes.go`; `TestScopeBlockDeclaresExactlyTheScopesTheRoutesRequire` reprova escopo usado sem declaração e escopo declarado sem rota.
+O bloco `x-kumi-scopes` na raiz do contrato (ADR 32) declara cada escopo com descrição, rótulo da página do console (`en` e `pt`) e marcas: `kiroku:exports:write` e `kiroku:settings:write` são `step_up` e entram no `tenant-admin` (a exceção da ADR 25 saiu, ADR 32 seção 2.4). A API impõe a marca (ADR 40): o token de uma pessoa sem MFA recebe `401` `insufficient_user_authentication`, e `TestEveryMarkedRouteAnswersTheChallenge` reprova uma marca ignorada. Ele é a fonte do catálogo do Kagi e sai de `internal/audit/httpapi/scopes.go`; `TestScopeBlockDeclaresExactlyTheScopesTheRoutesRequire` reprova escopo usado sem declaração e escopo declarado sem rota.
 
-As leituras da trilha também são auditadas: o router usa `auth.WithAccessAudit` com o gravador do `accessaudit` (produto `kiroku`).
+As leituras da trilha também são auditadas: o router usa `auth.WithAccessAudit` com o gravador do `accessaudit` (`kumi.product=kiroku`).
 
 ## Integridade
 
@@ -45,7 +61,7 @@ As leituras da trilha também são auditadas: o router usa `auth.WithAccessAudit
 
 ## Rodar
 
-O perfil `local` (`config/local.env`) usa o Postgres e o Redpanda do ambiente de dev e precisa de `KUMI_DEV_HOST`. O banco e os grupos de consumo levam o sufixo `KUMI_DEV_USER`. O tenant vem de `config/tenants.json` (`TENANCY_FEED=file`). O processo sobe em `:8160`.
+O perfil `local` (`config/local.env`) usa o Postgres e o Redpanda do ambiente de dev e precisa de `KUMI_DEV_HOST`. O banco e os grupos de consumo levam o sufixo `KUMI_DEV_USER`. Os tenants vêm de `config/tenants.json` (`TENANCY_FEED=file`), nos bytes que o `registry.EncodeFile` escreve; um teste confere. O processo sobe em `:8160`.
 
 ```sh
 make run              # build, migrate up e o processo, com KUMI_ENV=local e KUMI_CONFIG_DIR=config
@@ -75,12 +91,14 @@ O CI (`.github/workflows/ci.yml`) roda `make build lint test` em PR e em merge n
 | `DATABASE_APP_ROLE`, `DATABASE_JOBS_ROLE` | | para o `migrate`: recebem os `GRANT`; superuser, `BYPASSRLS` ou herdeiro do dono é recusado |
 | `KIROKU_JOBS_DATABASE_URL` | | relay, checkpoint, archive e export; diferente do `DATABASE_URL` |
 | `KIROKU_MAINTENANCE_DATABASE_URL` | | retention: o dono das tabelas, que purga e cria e apaga partições |
+| `KIROKU_IDLE_INTERVAL` | `1h` | intervalo entre as passadas de um tenant com a extensão desligada |
 | `KIROKU_ARCHIVE_BUCKET` | | bucket dos meses arquivados, com object lock e cifra em repouso (o processo recusa um sem eles). Sem ele, archive e purga de mudanças ficam desligados |
 | `KIROKU_EXPORTS_BUCKET` | | bucket das exportações, sem lock e com cifra em repouso; outro que o do archive. Sem ele, `POST /exports` responde `409` `KIROKU-0004` |
 | `STORAGE_PROVIDER`, `STORAGE_*` | | provedor dos dois buckets pela `kumi-storage` (ADR 33): `s3` (AWS S3, MinIO), `azure` ou `gcs`, e as variáveis do provedor no README da lib |
 | `KEYS_PROVIDER`, `KEYS_*` | | porta de chaves (`local` ou `vault`) do anel `kiroku-checkpoint`. Sem ela, os checkpoints não são assinados |
 | `AUDIT_ACCESS_READS` | `off` | política de leitura do próprio Kiroku: `kiroku` lê `kiroku.settings.v1` |
 | `TENANCY_FEED` | | `kafka` ou `file` (BYOC com um tenant) |
+| `TENANCY_FEED_STALE_AFTER` | `90s` | idade em que o registro é dado como velho e a ingestão passa a aceitar tudo |
 
 O pipeline de referência do Collector para `kumi.access.v1` está em `deploy/otel-collector/access-pipeline.yaml`.
 
@@ -105,6 +123,9 @@ e `STORAGE_PROVIDER=s3`, `STORAGE_S3_ENDPOINT=http://<host>:9000`, `STORAGE_S3_P
 - [27: Quem é a pessoa, no token e na trilha de auditoria](https://github.com/kumi-blocks/architecture/blob/develop/adr/27-quem-e-a-pessoa-no-token-e-na-trilha.md)
 - [33: `kumi-storage`, object storage unificado](https://github.com/kumi-blocks/architecture/blob/develop/adr/33-kumi-storage-object-storage-unificado.md)
 - [32: Escopos, profiles e áreas do console](https://github.com/kumi-blocks/architecture/blob/develop/adr/32-escopos-perfis-e-areas-do-console.md)
+- [39: Licença emitida e guardada pelo Kanri](https://github.com/kumi-blocks/architecture/blob/develop/adr/39-licenca-emitida-e-guardada-pelo-kanri.md)
+- [40: MFA recente imposta pela API](https://github.com/kumi-blocks/architecture/blob/develop/adr/40-mfa-recente-imposta-pela-api.md)
+- [41: Nagare e Kiroku são extensões que o cliente liga e desliga](https://github.com/kumi-blocks/architecture/blob/develop/adr/41-nagare-e-kiroku-sao-extensoes.md)
 - [07: Isolamento dos dados por tenant](https://github.com/kumi-blocks/architecture/blob/develop/adr/07-dados-isolamento-por-tenant.md)
 - [08: Eventos e streaming](https://github.com/kumi-blocks/architecture/blob/develop/adr/08-eventos-e-streaming.md)
 - [21: Fim do Hashira: tenants pelo Kanri e RLS nos produtos](https://github.com/kumi-blocks/architecture/blob/develop/adr/21-fim-do-hashira-tenants-pelo-kanri-e-rls-nos-produtos.md)

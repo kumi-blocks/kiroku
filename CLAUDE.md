@@ -25,6 +25,8 @@
 
 # Boundaries
 
-- Kiroku records what products publish. It does not decide what is audited. A missing fact is fixed in the product's outbox, not inferred here.
-- The tenant of an ingested fact comes from the event envelope, not from the registry gate. Facts written before a suspension still enter the trail.
+- Kiroku is an extension the customer turns on and off, not a product (ADR 41).
+- Kiroku records what the services publish. It does not decide what is audited. A missing fact is fixed in the service's outbox, not inferred here.
+- The tenant of an ingested fact comes from the event envelope, not from the registry gate. Facts written before a suspension still enter the trail. Whether the trail was on is decided by `ce_time`, never by the time of reading, in `internal/audit/adapters/tenants`; Kanri facts and operator acts always enter.
+- A new per-tenant loop goes in the supervisor's list, so it also runs in the hourly pass of a tenant with the trail off. Loops ask `Trail.IsOn`; `Admits` with the current time would open the loops of every tenant when the registry is stale.
 - The public events are `kiroku.entry.v1`, written by the outbox in the ingestion transaction, and `kiroku.checkpoint.signed.v1` on `kiroku.checkpoint.v1`.
