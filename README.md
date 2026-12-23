@@ -101,7 +101,7 @@ O CI (`.github/workflows/ci.yml`) roda `make build lint test` em PR e em merge n
 | Variável | Padrão | Para |
 |---|---|---|
 | `KIROKU_WORKERS` | todos | workers deste processo |
-| `KIROKU_TOPICS` | `kura.*.v1` e `kagi/kanri/nagare.audit.v1` | tópicos dos fatos |
+| `KIROKU_TOPICS` | `kura.*.v1` e `kagi/kanri/nagare/mamori.audit.v1` | tópicos dos fatos |
 | `KIROKU_ACCESS_TOPIC` | `kumi.access.v1` | registros de acesso em OTLP/JSON |
 | `KAFKA_BROKERS` | | obrigatória na API (tópicos do Kagi) e nos workers que usam o Kafka |
 | `AUTH_*` | | verificação do token (`kumi-auth/guard`) |

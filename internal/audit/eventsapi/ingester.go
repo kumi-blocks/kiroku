@@ -20,7 +20,7 @@ const ConsumerName = "kiroku"
 var DefaultTopics = []string{
 	"kura.ledger.v1", "kura.asset.v1", "kura.account.v1", "kura.holder.v1", "kura.fee_package.v1",
 	"kura.transaction.v1", "kura.hold.v1", "kura.scheduled_transaction.v1",
-	"kagi.audit.v1", "kanri.audit.v1", "nagare.audit.v1",
+	"kagi.audit.v1", "kanri.audit.v1", "nagare.audit.v1", "mamori.audit.v1",
 }
 
 // skippedTypes are facts about the platform's own bookkeeping, not about anything a customer did.
