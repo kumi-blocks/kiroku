@@ -10,6 +10,7 @@ linters:
     - errchkjson
     - gocognit
     - gocyclo
+    - gosec
     - misspell
     - nakedret
     - nilerr
@@ -71,6 +72,12 @@ linters:
       min-complexity: 20
     gocyclo:
       min-complexity: 15
+    gosec:
+      excludes:
+        # gitleaks looks for secrets by their value (make secrets), not by the name of a constant
+        - G101
+        # the paths come from the configuration of the installation
+        - G304
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -84,3 +91,6 @@ linters:
     presets:
       - comments
       - std-error-handling
+    rules:
+      - path: _test\.go$|^tests/
+        linters: [gosec]

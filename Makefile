@@ -73,6 +73,20 @@ include $(APITOOLS_DIR)/mk/api.mk
 $(APITOOLS_DIR)/mk/api.mk:
 	git clone --quiet --depth 1 --branch kumi-apitools/v$(APITOOLS_VERSION) $(APITOOLS_REPO) $(APITOOLS_CACHE)
 
+# vuln fails when the code reaches a published vulnerability, and not when go.mod only names it. Where vuln.go.dev is
+# blocked, VULN_DB is the address of a copy (file://...).
+GOVULNCHECK_VERSION := v1.11.0
+VULN_DB ?= https://vuln.go.dev
+.PHONY: vuln
+vuln:
+	GOWORK=off go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) -db $(VULN_DB) -tags integration ./...
+
+# secrets looks for a secret in the commits that are not in develop yet: after the push it is public.
+GITLEAKS_VERSION := v8.30.1
+.PHONY: secrets
+secrets:
+	GOWORK=off go run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --no-banner --redact --log-opts origin/develop..HEAD .
+
 # pre-push is the gate of develop: what the CI runs, plus the suites that need Docker, which the CI does not run.
 .PHONY: pre-push
-pre-push: build lint test test-integration
+pre-push: build lint vuln secrets test test-integration
