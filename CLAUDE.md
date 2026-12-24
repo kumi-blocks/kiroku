@@ -6,7 +6,7 @@ must name something an agent would get wrong without it.
 
 # Commands
 
-- Every push to `develop` needs `make pre-push` green on the commit that you push, after `git pull --rebase`. It runs what the CI runs plus the Docker suites. The CI does not run those, so a push without it can break `develop` with no red check. Never add a `push` or `pull_request` trigger to `integration.yml`: Actions minutes are limited.
+- Every push to `develop` that changes more than Markdown needs `make pre-push` green, after `git pull --rebase`. If `develop` moved during the run, rebase, and repeat it only when the new commits touch code that your change uses or changes. It runs what the CI runs plus the Docker suites. The CI does not run those, so a push without it can break `develop` with no red check. Never add a `push` or `pull_request` trigger to `integration.yml`: Actions minutes are limited.
 - Build and unit tests: `make build`, `make test`. One test: `go test ./internal/audit/domain -run TestName`.
 - Lint: `make lint` (gofmt, vet, golangci-lint with the `integration` tag, squawk on `migrations/kiroku`, and `api-lint` from `kumi-apitools`).
 - Integration (Docker, Testcontainers: Postgres, Redpanda and MinIO): `make test-integration`.
