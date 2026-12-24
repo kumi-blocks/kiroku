@@ -44,6 +44,7 @@ A entrada guarda só o id do ator. O nome mora em `actor_labels`, fora do hash e
 | Diretório (`kagi.actor.labeled.v1`) | Vence o do fato. Entre dois do diretório, o `occurred_at` mais novo |
 | Esquecimento (`kagi.actor.forgotten.v1`) | Vence todos, em qualquer ordem de chegada, e é definitivo |
 
+- **Operador da Kumi:** o cliente vê o ato e o id de quem o fez, nunca o nome. Um fato com o bloco `operator` não traz nome, mesmo que o produtor o mande; a exportação e o `kiroku.entry.v1` levam o id e `details.operator.role`, e o console escreve "Kumi operator". Na trilha da plataforma, o nome vem do diretório.
 - O esquecimento apaga o nome e deixa a linha como marca, só com o id. Sem ela, um fato atrasado ou reprocessado traria o nome de volta.
 - O grupo `kiroku-directory`, no worker `ingest`, lê os tópicos do diretório. Eles entram **também com a trilha desligada**, senão quem a ligasse depois ficaria sem o nome de quem já existia. Param quando a remoção do tenant começa (ADR 44).
 - **Depois de restaurar um backup**, volte o grupo `kiroku-directory` ao começo do tópico, com o worker parado: `rpk group seek kiroku-directory --to start`. Os esquecimentos posteriores ao backup são aplicados de novo.

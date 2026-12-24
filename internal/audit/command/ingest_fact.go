@@ -1,7 +1,6 @@
 package command
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -31,7 +30,8 @@ type IngestFactDeps struct {
 
 // IngestFact turns a fact from the services into a change entry (ADR 23 section 8): an audit fact keeps its own
 // action, result and details; a domain fact becomes the diff of its aggregate against the last state Kiroku saw.
-// The operator's name of an older producer never goes into the hashed details: it is the erasable label (ADR 27).
+// A fact with an operator block never brings a name: the customer sees that Kumi acted, and by which id, and the trail
+// of the platform has the name from the directory (ADR 27).
 type IngestFact struct {
 	deps IngestFactDeps
 }
@@ -88,7 +88,7 @@ func buildAuditDraft(name cloudevent.TypeName, in IngestFactInput) (domain.Draft
 			"id": fact.Operator.ID, "role": fact.Operator.Role, "reason": fact.Operator.Reason,
 			"mfa": fact.Operator.MFA, "approved_by": fact.Operator.ApprovedBy,
 		}
-		label = cmp.Or(label, fact.Operator.Name)
+		label = ""
 	}
 	addIfSet(details, "reason", fact.Reason)
 	addIfSet(details, "channel", fact.Channel)

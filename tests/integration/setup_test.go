@@ -113,16 +113,20 @@ func createDirectoryTopic(ctx context.Context) error {
 
 // migrateBase migrates Kiroku's schema under base, as migrate up does.
 func migrateBase(ctx context.Context, base string) error {
-	migrator, err := newMigrator(pgtest.AppRole, jobsUser, base)
+	return migrateAs(ctx, adminURL, base)
+}
+
+func migrateAs(ctx context.Context, ownerURL, base string) error {
+	migrator, err := newMigrator(ownerURL, pgtest.AppRole, jobsUser, base)
 	if err != nil {
 		return err
 	}
 	return migrator.Up(ctx)
 }
 
-func newMigrator(appRole, jobsRole, base string) (*migrate.Migrator, error) {
+func newMigrator(ownerURL, appRole, jobsRole, base string) (*migrate.Migrator, error) {
 	return migrate.New(slog.New(slog.DiscardHandler), migrate.Options{
-		DatabaseURL: adminURL,
+		DatabaseURL: ownerURL,
 		AppRole:     appRole,
 		JobsRole:    jobsRole,
 		Source:      migrations.FS,
@@ -130,12 +134,14 @@ func newMigrator(appRole, jobsRole, base string) (*migrate.Migrator, error) {
 	})
 }
 
-func buildJobsURL(appURL string) (string, error) {
-	parsed, err := url.Parse(appURL)
+func buildJobsURL(appURL string) (string, error) { return buildURLOf(appURL, jobsUser, jobsPassword) }
+
+func buildURLOf(databaseURL, user, password string) (string, error) {
+	parsed, err := url.Parse(databaseURL)
 	if err != nil {
 		return "", err
 	}
-	parsed.User = url.UserPassword(jobsUser, jobsPassword)
+	parsed.User = url.UserPassword(user, password)
 	return parsed.String(), nil
 }
 

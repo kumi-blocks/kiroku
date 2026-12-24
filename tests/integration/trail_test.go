@@ -37,6 +37,7 @@ func TestTrailOfKuraKagiAndAnAccess(t *testing.T) {
 	}))
 	publish(t, tenant, "/kanri", newAuditFact(t, tenant, "kanri", cloudevent.Actor{ID: "operator-2", Type: "user"}, auditfact.Fact{
 		ID: ids.NewV7(), Action: "tenant.suspended", TargetType: "tenant", TargetID: tenant.ID.String(), Result: auditfact.ResultSuccess,
+		ActorLabel: "Operator Two",
 		Operator:   &auditfact.Operator{ID: "operator-2", Name: "Operator Two", Role: auditfact.RoleKumiOperator, Reason: "payment", MFA: true},
 		OccurredAt: time.Now().UTC(),
 	}))
@@ -86,11 +87,11 @@ func checkKagiEntry(t *testing.T, kagi domain.EntryDocument) {
 	}
 }
 
-// checkOperatorEntry wants the operator name of an older producer as the erasable label, out of the hashed details.
+// checkOperatorEntry wants the operator known by the id alone, whatever name the producer sent (ADR 27).
 func checkOperatorEntry(t *testing.T, e domain.EntryDocument) {
 	t.Helper()
 	operator, _ := e.Details["operator"].(map[string]any)
-	if e.Actor.Label != "Operator Two" || operator == nil || operator["id"] != "operator-2" || operator["mfa"] != true {
+	if e.Actor.ID != "operator-2" || e.Actor.Label != "" || operator == nil || operator["id"] != "operator-2" || operator["mfa"] != true {
 		t.Fatalf("operator entry = %+v", e)
 	}
 	if _, ok := operator["name"]; ok {
