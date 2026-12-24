@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-events/go/auditfact"
 	"github.com/kumi-blocks/libs/kumi-events/go/cloudevent"
+	"github.com/kumi-blocks/libs/kumi-events/go/consumer"
 	"github.com/kumi-blocks/libs/kumi-events/go/relay"
 	"github.com/kumi-blocks/libs/kumi-openapi/go/apierr"
 	"github.com/kumi-blocks/libs/kumi-store/go/outbox"
@@ -82,7 +84,7 @@ type options struct {
 	reads   accessaudit.PolicySource
 }
 
-// startKiroku runs the API, the fact ingest and the access consumer on the API's role and the schema under
+// startKiroku runs the API, the fact ingest, the directory and the access consumer on the API's role and the schema under
 // opts.base; the loops of the jobs role start per test.
 func startKiroku(t *testing.T, opts options) *kiroku {
 	t.Helper()
@@ -129,8 +131,13 @@ func startKiroku(t *testing.T, opts options) *kiroku {
 	if err != nil {
 		t.Fatal(err)
 	}
+	directory, err := bootstrap.NewDirectoryConsumer(k.db, cfg, k.source, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = ingest.Run(ctx) })
+	wg.Go(func() { _ = directory.Run(ctx) })
 	wg.Go(func() { _ = access.Run(ctx) })
 	t.Cleanup(func() { cancel(); wg.Wait() })
 	return k
@@ -182,8 +189,29 @@ func createGroupTopics(t *testing.T, cfg bootstrap.Config) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	if err = auditkafka.EnsureGroupTopics(context.Background(), client, cfg.KafkaReplication, cfg.IngestGroup(), cfg.AccessGroup()); err != nil {
+	groups := []string{cfg.IngestGroup(), cfg.DirectoryGroup(), cfg.AccessGroup()}
+	if err = auditkafka.EnsureGroupTopics(context.Background(), client, cfg.KafkaReplication, groups...); err != nil {
 		t.Fatal(err)
+	}
+	t.Cleanup(func() { deleteGroupTopics(t, groups) })
+}
+
+// deleteGroupTopics gives the partitions back: the broker takes a few hundred, and every test has groups of its own.
+func deleteGroupTopics(t *testing.T, groups []string) {
+	t.Helper()
+	client, err := kgo.NewClient(kgo.SeedBrokers(broker.Seeds...))
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer client.Close()
+	var topics []string
+	for _, group := range groups {
+		topics = append(topics, consumer.BuildRetryTopic(group), consumer.BuildDeadLetterTopic(group))
+	}
+	deleted, err := kadm.NewClient(client).DeleteTopics(context.Background(), topics...)
+	if err = errors.Join(err, deleted.Error()); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -535,7 +563,7 @@ func produce(t *testing.T, records ...*kgo.Record) {
 	}
 }
 
-// waitForConsumers waits until both groups committed everything their topics hold.
+// waitForConsumers waits until the groups committed everything their topics hold.
 func (k *kiroku) waitForConsumers() {
 	k.t.Helper()
 	client, err := kgo.NewClient(kgo.SeedBrokers(broker.Seeds...))
@@ -544,7 +572,7 @@ func (k *kiroku) waitForConsumers() {
 	}
 	defer client.Close()
 	admin := kadm.NewClient(client)
-	groups := []string{k.cfg.IngestGroup(), k.cfg.AccessGroup()}
+	groups := []string{k.cfg.IngestGroup(), k.cfg.DirectoryGroup(), k.cfg.AccessGroup()}
 	waitFor(k.t, "the consumers to read everything", func() bool {
 		lags, err := admin.Lag(context.Background(), groups...)
 		if err != nil {

@@ -27,7 +27,9 @@ type Config struct {
 	// Topics are the facts of the change chain; AccessTopic carries the OTLP access records.
 	Topics      []string `env:"KIROKU_TOPICS"`
 	AccessTopic string   `env:"KIROKU_ACCESS_TOPIC" envDefault:"kumi.access.v1"`
-	Database    postgres.Config
+	// DirectoryTopics carry the names of the people and apps, from the identity providers (ADR 27).
+	DirectoryTopics []string `env:"KIROKU_DIRECTORY_TOPICS"`
+	Database        postgres.Config
 	// Schema is the base of Kiroku's schema, <base>_kiroku; every tenant shares it under row level security.
 	Schema     string `env:"DATABASE_SCHEMA" envDefault:"kiroku"`
 	Registry   tenantregistry.Config
@@ -62,6 +64,17 @@ func (c Config) ListTopics() []string {
 		return eventsapi.DefaultTopics
 	}
 	return c.Topics
+}
+
+func (c Config) ListDirectoryTopics() []string {
+	if len(c.DirectoryTopics) == 0 {
+		return eventsapi.DefaultDirectoryTopics
+	}
+	return c.DirectoryTopics
+}
+
+func (c Config) DirectoryGroup() string {
+	return eventsapi.DirectoryConsumerName + c.KafkaGroupSuffix
 }
 
 func (c Config) IngestGroup() string { return eventsapi.ConsumerName + c.KafkaGroupSuffix }

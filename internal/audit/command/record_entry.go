@@ -70,7 +70,7 @@ func (uc *RecordEntry) appendEntry(ctx context.Context, d domain.Draft) (domain.
 		return domain.Entry{}, err
 	}
 	if entry.Actor.ID != "" && entry.Actor.Label != "" {
-		if err = uc.deps.Entries.SaveActorLabel(ctx, entry.Actor.ID, entry.Actor.Label, entry.RecordedAt); err != nil {
+		if err = uc.deps.Entries.SaveFactLabel(ctx, entry.Actor.ID, entry.Actor.Label, entry.RecordedAt); err != nil {
 			return domain.Entry{}, err
 		}
 	}
@@ -84,6 +84,12 @@ func (uc *RecordEntry) streamEntry(ctx context.Context, entry domain.Entry) erro
 	}
 	if !settings.ShouldStream(entry.Kind) {
 		return nil
+	}
+	if entry.Actor.ID != "" {
+		// The name of the fact may be older than the one of the directory, or of an actor already forgotten.
+		if entry.Actor.Label, err = uc.deps.Entries.ReadActorLabel(ctx, entry.Actor.ID); err != nil {
+			return err
+		}
 	}
 	msg, err := domain.BuildEntryMessage(entry, cloudevent.BuildTraceHeaders(ctx))
 	if err != nil {

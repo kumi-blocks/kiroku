@@ -27,6 +27,15 @@ func CleanTargetID(id string) string {
 	return cleanText(id, maxTargetIDBytes)
 }
 
+// CleanActorID is the actor id as an entry keeps it, so the name of the directory joins the entries.
+func CleanActorID(id string) string {
+	return cleanText(id, maxIDBytes)
+}
+
+func cleanLabel(label string) string {
+	return cleanText(label, maxLabelBytes)
+}
+
 // cleanText makes text something Postgres stores: a NUL and an invalid UTF-8 sequence become U+FFFD, and a text over
 // limit bytes ends with the start of the hash of the whole one, so two long texts never become the same.
 func cleanText(text string, limit int) string {
@@ -123,7 +132,7 @@ func cleanDraft(d Draft) (Draft, error) {
 	d.TargetType = cleanText(d.TargetType, maxNameBytes)
 	d.TargetID = CleanTargetID(d.TargetID)
 	d.Actor = Actor{
-		ID: cleanText(d.Actor.ID, maxIDBytes), Type: cleanText(d.Actor.Type, maxShortBytes), Label: cleanText(d.Actor.Label, maxLabelBytes),
+		ID: CleanActorID(d.Actor.ID), Type: cleanText(d.Actor.Type, maxShortBytes), Label: cleanLabel(d.Actor.Label),
 	}
 	d.ErrorCode = cleanText(d.ErrorCode, maxShortBytes)
 	d.ClientIP = cleanText(d.ClientIP, maxShortBytes)

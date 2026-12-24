@@ -99,6 +99,21 @@ func NewIngestConsumer(db *pgstore.DB, cfg Config, source TenantSource, logger *
 	}, newDeduper(db, logger), eventsapi.NewIngester(ingest, logger).HandleEvent)
 }
 
+// NewDirectoryConsumer reads the names of the actors, whether the trail of the tenant is on or off.
+func NewDirectoryConsumer(db *pgstore.DB, cfg Config, source TenantSource, logger *slog.Logger) (*consumer.Consumer, error) {
+	store := auditpg.NewStore(db)
+	return consumer.New(consumer.Config{
+		Name:      cfg.DirectoryGroup(),
+		Brokers:   cfg.KafkaBrokers,
+		Topics:    cfg.ListDirectoryTopics(),
+		Tenants:   tenancy.IDResolver{},
+		Admit:     source.Trail.AdmitsName,
+		Extension: tenants.Extension,
+		WaitReady: source.WaitLoaded,
+		Logger:    logger,
+	}, newDeduper(db, logger), eventsapi.NewDirectory(command.NewNameActor(store, store, clock.System())).HandleEvent)
+}
+
 // NewAccessConsumer reads the access records of kumi.access.v1 into the access chain (ADR 23 section 4).
 func NewAccessConsumer(db *pgstore.DB, cfg Config, source TenantSource, logger *slog.Logger) (*eventsapi.AccessConsumer, error) {
 	store := auditpg.NewStore(db)
@@ -128,6 +143,11 @@ func addWorkers(a *app.App, cfg Config, source TenantSource, deps dependencies, 
 			return closeAll, err
 		}
 		a.AddWorker(ingest)
+		directory, err := NewDirectoryConsumer(deps.api, cfg, source, logger)
+		if err != nil {
+			return closeAll, err
+		}
+		a.AddWorker(directory)
 	}
 	if workers.Access {
 		access, err := NewAccessConsumer(deps.api, cfg, source, logger)
@@ -164,7 +184,7 @@ func addWorkers(a *app.App, cfg Config, source TenantSource, deps dependencies, 
 func ensureGroupTopics(cfg Config, workers Workers) error {
 	var groups []string
 	if workers.Ingest {
-		groups = append(groups, cfg.IngestGroup())
+		groups = append(groups, cfg.IngestGroup(), cfg.DirectoryGroup())
 	}
 	if workers.Access {
 		groups = append(groups, cfg.AccessGroup())

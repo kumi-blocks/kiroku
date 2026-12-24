@@ -154,3 +154,24 @@ func TestCaptureStartsInThePeriodOfTheEvent(t *testing.T) {
 		t.Error("a tenant nobody knows has a capture start")
 	}
 }
+
+// TestANameIsAdmittedAtAnyTime differs from a fact in the gap of the trail, and stops with the erasure of the tenant.
+func TestANameIsAdmittedAtAnyTime(t *testing.T) {
+	const labeled = "kagi.actor.labeled.v1"
+	rec := buildWithGap()
+	reg := newRegistry(rec)
+	trail := NewTrail(reg, clock.NewFake(turnedOff))
+	if !trail.AdmitsName(buildEvent("kagi.actor.v1", labeled, rec.TenantID, turnedOff)) || !trail.AdmitsName(buildEvent("kagi.actor.v1", labeled, ids.NewV7(), turnedOff)) {
+		t.Fatal("a name with the trail off, or of a tenant nobody knows, was refused")
+	}
+	for i, tc := range []struct {
+		mode tenancy.ErasureMode
+		want bool
+	}{{tenancy.ErasureSimulate, true}, {tenancy.ErasureDrain, true}, {tenancy.ErasureErase, false}, {tenancy.ErasurePaused, false}, {tenancy.ErasureVerify, false}} {
+		rec.Version, rec.Status, rec.Erasure = int64(i+2), tenancy.StatusClosed, &registry.Erasure{ID: ids.NewV7(), Mode: tc.mode}
+		reg.Apply(rec)
+		if got := trail.AdmitsName(buildEvent("kagi.actor.v1", labeled, rec.TenantID, turnedOn)); got != tc.want {
+			t.Errorf("%s: admitted = %v", tc.mode, got)
+		}
+	}
+}

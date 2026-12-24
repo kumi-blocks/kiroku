@@ -11,6 +11,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/kumi-blocks/libs/kumi-events/go/actorfact"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 	"github.com/kumi-blocks/libs/kumi-testkit/go"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/kafkatest"
@@ -19,6 +20,8 @@ import (
 	"github.com/kumi-blocks/libs/kumi-testkit/go/tenanttest"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/kumi-blocks/kiroku/internal/audit/eventsapi"
 	"github.com/kumi-blocks/kiroku/internal/platform/migrate"
@@ -55,7 +58,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 		var err error
 		broker, err = kafkatest.Start(ctx)
 		if err == nil {
-			err = broker.CreateTopics(ctx, topicPartitions, append(factTopics, eventsapi.AccessTopic)...)
+			err = errors.Join(broker.CreateTopics(ctx, topicPartitions, append(factTopics, eventsapi.AccessTopic)...), createDirectoryTopic(ctx))
 		}
 		brokerStarted <- err
 	}()
@@ -90,6 +93,22 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 		return err
 	}
 	return migrateBase(ctx, baseSchema)
+}
+
+// createDirectoryTopic creates kagi.actor.v1 with the settings of its contract, which the broker must accept.
+func createDirectoryTopic(ctx context.Context) error {
+	client, err := kgo.NewClient(kgo.SeedBrokers(broker.Seeds...))
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	settings := map[string]*string{}
+	for name, value := range actorfact.BuildTopicSettings() {
+		settings[name] = &value
+	}
+	topic := actorfact.BuildTopicConfig("kagi")
+	resp, err := kadm.NewClient(client).CreateTopic(ctx, int32(topic.Partitions), 1, settings, topic.Name)
+	return errors.Join(err, resp.Err)
 }
 
 // migrateBase migrates Kiroku's schema under base, as migrate up does.

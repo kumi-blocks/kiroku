@@ -23,8 +23,21 @@ type EntryRepository interface {
 	InsertEntry(ctx context.Context, e Entry) error
 	ReadTargetState(ctx context.Context, key TargetKey) (*TargetState, error)
 	SaveTargetState(ctx context.Context, s TargetState, now time.Time) error
-	SaveActorLabel(ctx context.Context, actorID, label string, now time.Time) error
+	LabelRepository
 	WriteOutbox(ctx context.Context, messages ...outbox.Message) error
+}
+
+// LabelRepository keeps one name per actor. The directory wins over a fact, and Forget over both, for good.
+type LabelRepository interface {
+	// SaveFactLabel keeps the name an audit fact brought, unless the directory named or forgot the actor.
+	SaveFactLabel(ctx context.Context, actorID, label string, now time.Time) error
+	// SaveDirectoryName keeps the name unless the actor is forgotten or has a newer one.
+	SaveDirectoryName(ctx context.Context, name DirectoryName, now time.Time) error
+	// ForgetActor erases the name, whenever it was given, and refuses any other from now on. It also covers an actor
+	// that never had one.
+	ForgetActor(ctx context.Context, actorID string, at, now time.Time) error
+	// ReadActorLabel is empty for an actor without a name.
+	ReadActorLabel(ctx context.Context, actorID string) (string, error)
 }
 
 // CapturePeriods knows since when the trail of a tenant records without a gap.

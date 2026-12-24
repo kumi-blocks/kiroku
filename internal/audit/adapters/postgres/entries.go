@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
@@ -48,16 +47,10 @@ VALUES (` + tenantID + `, $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8)
 ON CONFLICT (tenant_id, source, target_type, target_id) DO UPDATE
 SET version = EXCLUDED.version, field_values = EXCLUDED.field_values, personal = EXCLUDED.personal, salt = EXCLUDED.salt, updated_at = EXCLUDED.updated_at`
 
-	saveActorLabel = `INSERT INTO actor_labels (tenant_id, actor_id, label, updated_at) VALUES (` + tenantID + `, $1, $2, $3)
-ON CONFLICT (tenant_id, actor_id) DO UPDATE SET label = EXCLUDED.label, updated_at = EXCLUDED.updated_at
-WHERE actor_labels.label <> EXCLUDED.label`
-
 	readChainRange = `SELECT ` + entryColumns + ` FROM ` + entryFrom + `
 WHERE e.chain = $1 AND e.seq BETWEEN $2 AND $3 ORDER BY e.seq LIMIT $4`
 
 	readFirstSeq = `SELECT min(seq) FROM entries WHERE chain = $1`
-
-	maxLabelLength = 320
 )
 
 func (s *Store) LockChainHead(ctx context.Context, chain domain.Chain) (domain.ChainHead, error) {
@@ -158,18 +151,6 @@ func (s *Store) SaveTargetState(ctx context.Context, state domain.TargetState, n
 			string(values), string(personal), state.Salt, now)
 		if err != nil {
 			return fmt.Errorf("postgres: save target state: %w", err)
-		}
-		return nil
-	})
-}
-
-func (s *Store) SaveActorLabel(ctx context.Context, actorID, label string, now time.Time) error {
-	if utf8.RuneCountInString(label) > maxLabelLength {
-		label = string([]rune(label)[:maxLabelLength])
-	}
-	return s.runOperation(ctx, "save_actor_label", func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, saveActorLabel, actorID, label, now); err != nil {
-			return fmt.Errorf("postgres: save actor label: %w", err)
 		}
 		return nil
 	})

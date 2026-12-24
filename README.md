@@ -14,7 +14,7 @@ O Kiroku não decide o que é auditado: cada serviço publica os seus fatos `<pr
 | Deployment | `RUN_MODE` | O que roda |
 |---|---|---|
 | `platform-kiroku-api` | `api` | `/kiroku/v1/*` |
-| `platform-kiroku-worker` | `worker`, `KIROKU_WORKERS=ingest,access,relay,checkpoint,archive,export,retention` | consumo dos fatos e dos acessos, relay do outbox, checkpoints, arquivo, exportações e retenção |
+| `platform-kiroku-worker` | `worker`, `KIROKU_WORKERS=ingest,access,relay,checkpoint,archive,export,retention` | consumo dos fatos, dos nomes e dos acessos, relay do outbox, checkpoints, arquivo, exportações e retenção |
 
 `RUN_MODE=all` roda API e workers no mesmo processo (dev e BYOC pequeno).
 
@@ -30,9 +30,24 @@ O registro de tenants traz os períodos em que cada cliente manteve a extensão 
 | Loops por tenant | Nenhum. Uma passada na virada e outra a cada `KIROKU_IDLE_INTERVAL` assinam, arquivam, exportam, publicam o outbox e purgam |
 | API | Leitura, verificação e exportação abertas; uma exportação pode levar até uma hora. `PUT /kiroku/v1/settings` responde `403` `KUMI-0018` |
 
-- Tenant desconhecido, registro velho ou no formato antigo (sem o bloco `extensions`): o evento entra. O erro custa trabalho, não perda. Os dois consumidores esperam a primeira carga do registro antes de entrar no grupo.
+- Tenant desconhecido, registro velho ou no formato antigo (sem o bloco `extensions`): o evento entra. O erro custa trabalho, não perda. Os consumidores esperam a primeira carga do registro antes de entrar no grupo.
 - O intervalo não se recupera. A cadeia não quebra: `seq` é dado na inserção. O primeiro fato de um recurso depois da volta é `baseline`, porque o último estado conhecido é de antes do período do evento.
 - Os descartados somam em `kumi.events.refused`, com `kumi.extension=kiroku`.
+
+## Nomes de pessoas e apps
+
+A entrada guarda só o id do ator. O nome mora em `actor_labels`, fora do hash e do arquivo mensal, e é juntado na leitura (ADR 27). Por isso um nome novo corrige também as entradas antigas, inclusive as do Kura e as de acesso, cujos fatos não levam nome.
+
+| De onde vem | Quem vence |
+|---|---|
+| Fato de auditoria (`actor_label`) | Só vale enquanto o provedor de identidade não disse nada sobre o ator |
+| Diretório (`kagi.actor.labeled.v1`) | Vence o do fato. Entre dois do diretório, o `occurred_at` mais novo |
+| Esquecimento (`kagi.actor.forgotten.v1`) | Vence todos, em qualquer ordem de chegada, e é definitivo |
+
+- O esquecimento apaga o nome e deixa a linha como marca, só com o id. Sem ela, um fato atrasado ou reprocessado traria o nome de volta.
+- O grupo `kiroku-directory`, no worker `ingest`, lê os tópicos do diretório. Eles entram **também com a trilha desligada**, senão quem a ligasse depois ficaria sem o nome de quem já existia. Param quando a remoção do tenant começa (ADR 44).
+- **Depois de restaurar um backup**, volte o grupo `kiroku-directory` ao começo do tópico, com o worker parado: `rpk group seek kiroku-directory --to start`. Os esquecimentos posteriores ao backup são aplicados de novo.
+- O nome entregue antes do esquecimento continua no que já saiu: exportações prontas, por até 7 dias no bucket, e `kiroku.entry.v1`, por até 7 dias no outbox e 7 no tópico, além da cópia do cliente.
 
 ## O que a ingestão recusa
 
@@ -42,7 +57,7 @@ Uma entrada ruim nunca segura as que vêm depois, e uma falha do banco nunca cus
 |---|---|
 | Texto que o Postgres não guarda | O Kiroku não confia no produtor: NUL e UTF-8 inválido viram `U+FFFD`, e um texto longo é cortado e termina em `~` e parte do hash do original (`target_id` e caminho em 1024 bytes, nomes e ids em 255). O `record_hash` cobre o que foi gravado; o `data_hash`, o que chegou |
 | Falha passageira (conexão, tempo esgotado, serialização, partição que falta) | O consumidor espera e tenta de novo, sem limite. A posição não avança. `kumi.events.waiting` conta quantos esperam |
-| Dado que nunca vai entrar (ilegível, sem tenant ou sem id, recusado pelo Postgres por SQLSTATE 22, 54 ou `CHECK`) | Vai para a DLQ do grupo na primeira tentativa: `kiroku.dlq` ou `kiroku-access.dlq` |
+| Dado que nunca vai entrar (ilegível, sem tenant ou sem id, recusado pelo Postgres por SQLSTATE 22, 54 ou `CHECK`) | Vai para a DLQ do grupo na primeira tentativa: `kiroku.dlq`, `kiroku-directory.dlq` ou `kiroku-access.dlq` |
 | Erro desconhecido | Cinco tentativas, depois a DLQ |
 
 - De uma mensagem de acessos, só o registro ruim vai para a DLQ, no formato do tópico. Liste e reprocesse com a CLI da `kumi-events`: `kumi-events dlq list -group kiroku-access` e `dlq replay`, que republica em `kiroku-access.retry`.
@@ -108,7 +123,8 @@ Antes de todo push na `develop` que mude mais que Markdown, rode `make pre-push`
 | `KAFKA_BROKERS` | | obrigatória na API (tópicos do Kagi) e nos workers que usam o Kafka |
 | `AUTH_*` | | verificação do token (`kumi-auth/guard`) |
 | `AUTH_REVOCATION_BROKERS`, `AUTH_REVOCATION_TOPIC`, `AUTH_REVOCATION_LOOKBACK` | `KAFKA_BROKERS`, `kagi.access.v1`, `20m` | tópico de revogação do Kagi e janela relida na partida. O tópico precisa existir: o `/readyz` só responde 200 depois de lê-lo |
-| `KAFKA_GROUP_SUFFIX` | | sufixo dos grupos `kiroku` e `kiroku-access` |
+| `KIROKU_DIRECTORY_TOPICS` | `kagi.actor.v1` | tópicos com o nome de pessoas e apps |
+| `KAFKA_GROUP_SUFFIX` | | sufixo dos grupos `kiroku`, `kiroku-directory` e `kiroku-access` |
 | `DATABASE_SCHEMA` | `kiroku` | base do schema: as tabelas ficam em `<base>_kiroku` |
 | `DATABASE_APP_ROLE`, `DATABASE_JOBS_ROLE` | | para o `migrate`: recebem os `GRANT`; superuser, `BYPASSRLS` ou herdeiro do dono é recusado |
 | `KIROKU_JOBS_DATABASE_URL` | | relay, checkpoint, archive e export; diferente do `DATABASE_URL` |

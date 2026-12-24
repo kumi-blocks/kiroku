@@ -37,6 +37,13 @@ func (t *Trail) AdmitsFact(record *kgo.Record) bool {
 	return event.Type == kanriFactType || event.ByOperator || t.registry.Admits(event.TenantID, Extension, event.Time)
 }
 
+// AdmitsName asks no period: the topic of the names keeps only the last one of each actor and is read once, so a name
+// refused with the trail off would be missing after the customer turns it on (ADR 27). It stops with the erasure of the
+// tenant (ADR 44).
+func (t *Trail) AdmitsName(record *kgo.Record) bool {
+	return !t.registry.IsEntryClosed(cloudevent.ReadEnvelope(record).TenantID)
+}
+
 // AdmitsAccess has no exception: the access of an operator is not a fact.
 func (t *Trail) AdmitsAccess(tenantID ids.UUID, at time.Time) bool {
 	return t.registry.Admits(tenantID, Extension, at)

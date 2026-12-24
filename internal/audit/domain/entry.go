@@ -47,7 +47,8 @@ const (
 )
 
 // Actor is who caused the entry. The label is the display name of a person or app, never an email; it never goes
-// into the entry: it lives in actor_labels, can be erased, and is joined on read.
+// into the entry: it lives in actor_labels, can be erased, and is joined on read. The name in the draft of an entry is
+// only what its producer knew: the directory and a request to forget win over it (LabelRepository).
 type Actor struct {
 	ID    string
 	Type  string

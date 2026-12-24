@@ -23,6 +23,7 @@ type txKey struct{}
 // panics, so no work escapes the count.
 type memoryStore struct {
 	domain.SettingsRepository
+	domain.LabelRepository
 	transactions int
 	heads        map[domain.Chain]domain.ChainHead
 	entries      []domain.Entry
@@ -89,7 +90,7 @@ func (s *memoryStore) SaveTargetState(ctx context.Context, state domain.TargetSt
 	return nil
 }
 
-func (s *memoryStore) SaveActorLabel(ctx context.Context, _, _ string, _ time.Time) error {
+func (s *memoryStore) SaveFactLabel(ctx context.Context, _, _ string, _ time.Time) error {
 	requireTx(ctx)
 	return nil
 }
