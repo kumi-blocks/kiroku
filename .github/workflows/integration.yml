@@ -1,5 +1,6 @@
 name: integration
 
+# Started by hand only, to save Actions minutes: make pre-push runs these suites locally before every push to develop.
 on:
   workflow_dispatch:
 

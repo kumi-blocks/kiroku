@@ -72,3 +72,7 @@ include $(APITOOLS_DIR)/mk/api.mk
 
 $(APITOOLS_DIR)/mk/api.mk:
 	git clone --quiet --depth 1 --branch kumi-apitools/v$(APITOOLS_VERSION) $(APITOOLS_REPO) $(APITOOLS_CACHE)
+
+# pre-push is the gate of develop: what the CI runs, plus the suites that need Docker, which the CI does not run.
+.PHONY: pre-push
+pre-push: build lint test test-integration
