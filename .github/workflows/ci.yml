@@ -1,12 +1,11 @@
 name: ci
 
-# Pull requests and merges to develop run only the build, lint and unit tests. The Testcontainers suites run with
-# make locally and through the integration workflow, started by hand.
+# Pull requests and merges to develop run the build, lint and unit tests. The suites that need Docker run in the
+# integration workflow. A pull request has no path filter: a required check that never starts blocks the merge.
 on:
   pull_request:
     branches: [develop, main]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ['**.md', 'docs/**']
   push:
     branches: [develop]
     paths-ignore: ['**.md', 'docs/**']

@@ -94,7 +94,7 @@ make run              # build, migrate up e o processo, com KUMI_ENV=local e KUM
 | `make lint` | gofmt, `go vet`, golangci-lint, squawk nas migrações (`migrate-lint`) e o lint do contrato (`api-lint`, da `kumi-apitools` do repositório `tools`) | |
 | `make test-integration` | integração em `tests/integration`, com Postgres, Redpanda e MinIO em Testcontainers | Docker |
 
-O CI (`.github/workflows/ci.yml`) roda `make build lint test` em PR e em merge no `develop`. A integração roda pelo `integration.yml`, disparado à mão (`workflow_dispatch`).
+O CI (`.github/workflows/ci.yml`) roda `make build lint test` em PR e em merge no `develop`. A integração roda pelo `integration.yml`, em todo PR e também à mão (`workflow_dispatch`).
 
 ## Configuração
 

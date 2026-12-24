@@ -1,7 +1,17 @@
 name: integration
 
+# Every pull request runs the suites that need Docker, and the check "Integration tests" is meant to be required on
+# develop. It has no path filter: a required check that never starts blocks the merge.
 on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+
+# A new push cancels the run of the same pull request. Runs started by hand never cancel each other.
+concurrency:
+  group: integration-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -11,7 +21,8 @@ env:
 
 jobs:
   integration:
-    name: Integration on Testcontainers
+    name: Integration tests
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
