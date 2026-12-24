@@ -113,6 +113,7 @@ Antes de todo push na `develop`, rode `make pre-push` com o Docker de pé, já c
 | `DATABASE_APP_ROLE`, `DATABASE_JOBS_ROLE` | | para o `migrate`: recebem os `GRANT`; superuser, `BYPASSRLS` ou herdeiro do dono é recusado |
 | `KIROKU_JOBS_DATABASE_URL` | | relay, checkpoint, archive e export; diferente do `DATABASE_URL` |
 | `KIROKU_MAINTENANCE_DATABASE_URL` | | retention: o dono das tabelas, que purga e cria e apaga partições |
+| `KIROKU_RETENTION_INTERVAL` | `1h` | intervalo da purga, das partições e da limpeza da inbox, que esquece um evento depois de 60 dias |
 | `KIROKU_IDLE_INTERVAL` | `1h` | intervalo entre as passadas de um tenant com a extensão desligada |
 | `KIROKU_ARCHIVE_BUCKET` | | bucket dos meses arquivados, com object lock e cifra em repouso (o processo recusa um sem eles). Sem ele, archive e purga de mudanças ficam desligados |
 | `KIROKU_EXPORTS_BUCKET` | | bucket das exportações, sem lock e com cifra em repouso; outro que o do archive. Sem ele, `POST /exports` responde `409` `KIROKU-0004` |

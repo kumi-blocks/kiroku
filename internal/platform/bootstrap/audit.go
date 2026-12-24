@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
@@ -65,6 +66,20 @@ func newDeduper(db *pgstore.DB, logger *slog.Logger) consumer.Deduper {
 	return consumer.NewPatientDeduper(inbox.New(db), inbox.IsPassing, logger)
 }
 
+// NewInboxCleanupLoop forgets the events of each tenant that no replay can bring back, on the role of the consumers that
+// recorded them.
+func NewInboxCleanupLoop(db *pgstore.DB, interval time.Duration, clk clock.Clock, logger *slog.Logger) TenantLoop {
+	events := inbox.New(db)
+	return runEveryTenant("inbox-cleanup", interval, func(ctx context.Context) error {
+		now := clk.Now()
+		deleted, err := events.DeleteProcessedBefore(ctx, now.Add(-inbox.MinRetention), now)
+		if deleted > 0 {
+			logger.InfoContext(ctx, "old inbox rows deleted", "deleted", deleted)
+		}
+		return err
+	})
+}
+
 // NewIngestConsumer reads the facts of the services into the change chain; the inbox records each event in the same
 // transaction as its entry, so a redelivered event adds nothing (ADR 23 section 1). An event from when the tenant had
 // the trail off opens no transaction (ADR 41 section 4).
@@ -122,6 +137,9 @@ func addWorkers(a *app.App, cfg Config, source TenantSource, deps dependencies, 
 		a.AddWorker(access)
 	}
 	loops := buildJobLoops(cfg, deps, workers, logger)
+	if workers.Ingest || workers.Access {
+		loops = append(loops, NewInboxCleanupLoop(deps.api, cfg.RetentionInterval, clock.System(), logger))
+	}
 	if workers.Relay {
 		producer, err := newProducer(cfg)
 		if err != nil {

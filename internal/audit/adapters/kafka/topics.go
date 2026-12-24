@@ -21,7 +21,7 @@ const (
 	DeleteRetention  = 7 * 24 * time.Hour
 	streamRetention  = 7 * 24 * time.Hour
 	streamPartitions = 3
-	// deadLetterRetention gives an operator a month to replay, as long as the inbox remembers an event.
+	// deadLetterRetention gives an operator a month to replay, well inside what the inbox remembers (inbox.MinRetention).
 	deadLetterRetention = 30 * 24 * time.Hour
 )
 
